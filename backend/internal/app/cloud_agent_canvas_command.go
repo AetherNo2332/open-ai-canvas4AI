@@ -27,12 +27,12 @@ var canvasCommandSpecs = []canvasCommandSpec{
 	{Name: "tail", Usage: "tail [-n N] <path>", Summary: "打印后 N 行（默认 10）"},
 	{Name: "find", Usage: "find <pattern...>", Summary: "按路径通配查找节点目录与字段文件；* 段内、** 跨段"},
 	{Name: "sed", Usage: "sed -i s/<原文>/<替换>/ <字段文件>", Summary: "就地替换字段值里唯一命中的一段文本", Sensitive: true, Action: "就地替换正文"},
-	{Name: "new", Usage: "new [--in <submap>] <type> <title...>", Summary: "新建节点，ID 由服务端按高水位发号；可带 heredoc 正文", Sensitive: true, Action: "新建节点"},
+	{Name: "new", Usage: "new [--in <submap>] <type> <title...> [--prompt 正文] | new submap [--workflow <id>] <title...>", Summary: "新建节点，ID 由服务端按高水位发号；submap 可带 --workflow 一次实例化固定子树；--prompt 可接 <<'EOF' 多行正文", Sensitive: true, Action: "新建节点"},
 	{Name: "dup", Usage: "dup <nodedir> <title...>", Summary: "复制节点；submap 连同子节点复制，内部引用重映射，外部引用不复制", Sensitive: true, Action: "复制节点"},
 	{Name: "mv", Usage: "mv <nodedir> <title...>", Summary: "只改节点标题，ID 与路径不变", Sensitive: true, Action: "重命名"},
 	{Name: "rm", Usage: "rm <nodedir>", Summary: "删除节点；submap 级联删除子节点，任何权限模式下都需审批", Sensitive: true, Destructive: true, Action: "删除节点"},
 	{Name: "run", Usage: "run <nodedir...> [--glob <pattern>] [--mode image|video|audio] [--concurrency N] [--max-retries N] [--canary]", Summary: "按节点 generationSpec 批量触发生成；走批次审批，结果逐条回写各自节点", Sensitive: true, Action: "触发生成"},
-	{Name: "edit", Usage: "edit <字段文件> [value...] | edit --glob <pattern> <value...>", Summary: "写字段文件；省略值表示清空", Sensitive: true, Action: "写字段"},
+	{Name: "edit", Usage: "edit <字段文件> [value...] | edit <字段文件> <<'EOF' | edit --glob <pattern> <value...>", Summary: "写字段文件；省略值表示清空，heredoc 提供多行正文", Sensitive: true, Action: "写字段"},
 	{Name: "log", Usage: "log [-n N]", Summary: "打印本画布最近的 Agent 写入留痕"},
 	{Name: "preset", Usage: "preset list", Summary: "列出当前用户的 submap 模板；保存和删除使用页面入口", Sensitive: false, Action: "查看模板"},
 	{Name: "help", Usage: "help", Summary: "打印命令清单与路径语义"},
@@ -92,6 +92,10 @@ type canvasCommandStep struct {
 	Body     string
 	Redirect string
 	Pipeline []canvasCommandStep
+	// Source 是本步骤的命令原文；Connector 是与前一步的衔接方式（&& / || / ;）。
+	// 二者供程序执行层做逐步回执与短路判定，不改变单条命令的解析语义。
+	Source    string
+	Connector canvasShellConnector
 }
 
 func (step canvasCommandStep) sensitive() bool {
@@ -105,31 +109,62 @@ func (step canvasCommandStep) destructive() bool {
 // canvasCommandCompile 把一条命令编译成按执行顺序排列的步骤。当前支持 &&、; 和换行；
 // || 明确拒绝，避免在原子计划里伪装成支持短路控制流。
 func canvasCommandCompile(raw string) ([]canvasCommandStep, error) {
+	return canvasCommandCompileStatements(raw)
+}
+
+// canvasCommandSegment 是带衔接方式的一段命令。Connector 描述本段与前一段的关系，
+// 由程序执行层据此做 && / || 短路；单条命令调用时只用 Text。
+type canvasCommandSegment struct {
+	Text      string
+	Connector canvasShellConnector
+}
+
+// canvasCommandCompileStatements 是编译的唯一实现：命令原文 → 保序步骤列表，
+// 每步带 Source 与 Connector。canvasCommandCompile 与程序执行层共用它，
+// 因此「哪些命令存在、怎么衔接」只有一处定义。
+func canvasCommandCompileStatements(raw string) ([]canvasCommandStep, error) {
 	head, body, heredoc, err := canvasCommandSplitHeredoc(raw)
 	if err != nil {
 		return nil, canvasCommandError("command", "invalid_value", err.Error())
 	}
-	segments, err := canvasCommandSplitSegments(head)
+	segments, err := canvasCommandSplitSegmentsEx(head)
 	if err != nil {
 		return nil, canvasCommandError("command", "invalid_value", err.Error())
 	}
 	steps := make([]canvasCommandStep, 0, len(segments))
 	for index, segment := range segments {
-		stepsInSegment, parseErr := canvasCommandParseSegment(segment)
+		stepsInSegment, parseErr := canvasCommandParseSegment(segment.Text)
 		if parseErr != nil {
 			return nil, parseErr
+		}
+		// Source 保留每段的命令原文（管道左侧与过滤段各自独立），不再用整段
+		// 文本覆盖：低层读路径凭 Source 判断是否含未消费的管道并 fail-closed。
+		for i := range stepsInSegment {
+			stepsInSegment[i].Connector = segment.Connector
 		}
 		if index == len(segments)-1 && heredoc {
 			attached := false
 			for i := len(stepsInSegment) - 1; i >= 0; i-- {
-				if stepsInSegment[i].Redirect != "" && stepsInSegment[i].Name == "cat" {
-					stepsInSegment[i].Body = body
+				step := &stepsInSegment[i]
+				switch {
+				case step.Name == "cat" && step.Redirect != "":
+					step.Body = body
 					attached = true
+				case step.Name == "edit" && len(step.Args) > 0 && step.Args[0] != "--glob":
+					// edit <字段文件> <<EOF：多行正文写字段，值不占 Args。
+					step.Body = body
+					attached = true
+				case step.Name == "new" && argsContain(step.Args, "--prompt"):
+					// new <type> <title> --prompt <<EOF：多行正文预填 prompt/content。
+					step.Body = body
+					attached = true
+				}
+				if attached {
 					break
 				}
 			}
 			if !attached {
-				return nil, canvasCommandError("command", "invalid_value", "heredoc 只能接在 cat > <字段文件> 后面")
+				return nil, canvasCommandError("command", "invalid_value", "heredoc 只能接在 cat > <字段文件>、edit <字段文件> 或 new ... --prompt 后面")
 			}
 		}
 		steps = append(steps, stepsInSegment...)
@@ -196,9 +231,32 @@ func canvasCommandFindHeredoc(raw string) int {
 }
 
 func canvasCommandSplitSegments(raw string) ([]string, error) {
-	var segments []string
+	segments, err := canvasCommandSplitSegmentsEx(raw)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		out = append(out, segment.Text)
+	}
+	return out, nil
+}
+
+// canvasCommandSplitSegmentsEx 按词法分隔符切段，并记录每段与前一段的衔接方式。
+// `||` 不再被拒绝：它是命令面的合法短路语义，由程序执行层按 Connector 决定跳转。
+func canvasCommandSplitSegmentsEx(raw string) ([]canvasCommandSegment, error) {
+	var segments []canvasCommandSegment
 	var current strings.Builder
 	var quote rune
+	connector := canvasShellNone
+	flush := func(next canvasShellConnector) {
+		text := strings.TrimSpace(current.String())
+		if text != "" {
+			segments = append(segments, canvasCommandSegment{Text: text, Connector: connector})
+		}
+		current.Reset()
+		connector = next
+	}
 	runes := []rune(raw)
 	for index := 0; index < len(runes); index++ {
 		r := runes[index]
@@ -212,14 +270,13 @@ func canvasCommandSplitSegments(raw string) ([]string, error) {
 			quote = r
 			current.WriteRune(r)
 		case r == '&' && index+1 < len(runes) && runes[index+1] == '&':
-			segments = append(segments, current.String())
-			current.Reset()
 			index++
+			flush(canvasShellAnd)
 		case r == '|' && index+1 < len(runes) && runes[index+1] == '|':
-			return nil, fmt.Errorf("不支持 || 短路控制；请拆成多次调用，先读取失败原因再决定下一步")
+			index++
+			flush(canvasShellOr)
 		case r == ';' || r == '\n':
-			segments = append(segments, current.String())
-			current.Reset()
+			flush(canvasShellSemicolon)
 		default:
 			current.WriteRune(r)
 		}
@@ -227,14 +284,8 @@ func canvasCommandSplitSegments(raw string) ([]string, error) {
 	if quote != 0 {
 		return nil, fmt.Errorf("引号未闭合")
 	}
-	segments = append(segments, current.String())
-	out := make([]string, 0, len(segments))
-	for _, segment := range segments {
-		if strings.TrimSpace(segment) != "" {
-			out = append(out, strings.TrimSpace(segment))
-		}
-	}
-	return out, nil
+	flush(canvasShellNone)
+	return segments, nil
 }
 
 func canvasCommandParseSegment(segment string) ([]canvasCommandStep, error) {
@@ -252,6 +303,7 @@ func canvasCommandParseSegment(segment string) ([]canvasCommandStep, error) {
 		if err != nil {
 			return nil, err
 		}
+		step.Source = strings.TrimSpace(part)
 		if index > 0 && !canvasCommandPipelineFilter(step.Name) {
 			return nil, canvasCommandError("command", "invalid_value", fmt.Sprintf("%s 不能作为管道过滤器；管道只支持 head/tail/grep/wc", step.Name))
 		}
@@ -418,4 +470,14 @@ func canvasCommandStripWordCountFlags(args []string) ([]string, bool) {
 
 func canvasCommandError(field, issue, message string) error {
 	return cloudAgentFieldError(field, issue, message)
+}
+
+// argsContain 只做 token 精确匹配；词法仍由 4AI canvasCommandTokens 唯一负责。
+func argsContain(args []string, want string) bool {
+	for _, arg := range args {
+		if arg == want {
+			return true
+		}
+	}
+	return false
 }

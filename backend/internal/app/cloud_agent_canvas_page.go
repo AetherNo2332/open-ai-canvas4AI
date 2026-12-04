@@ -293,20 +293,9 @@ func cloudAgentCanvasPageNodeBase(node, meta map[string]any, id string) map[stri
 	if parentID := strings.TrimSpace(stringValue(node["parentId"])); parentID != "" {
 		item["parentId"] = parentID
 	}
-	if position, ok := node["position"].(map[string]any); ok {
-		safePosition := map[string]any{}
-		for _, axis := range []string{"x", "y"} {
-			if value, ok := cloudAgentSafeNumber(position[axis]); ok {
-				safePosition[axis] = value
-			}
-		}
-		item["position"] = safePosition
-	}
-	for _, dimension := range []string{"width", "height"} {
-		if value, ok := cloudAgentSafeNumber(node[dimension]); ok {
-			item[dimension] = value
-		}
-	}
+	// position 与 width/height 刻意不回显：画布 xy 与节点尺寸是视觉信息，
+	// Agent 只理解内容与逻辑关系；落位与归位由服务端几何模块管理，布局新鲜度
+	// 走服务端读账本，不依赖模型可见。素材像素宽高由 generation 投影单独给出。
 	if status, ok := meta["status"].(string); ok {
 		item["status"] = truncateRunes(status, 40)
 	}

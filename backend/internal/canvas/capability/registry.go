@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const SetVersion = "canvas-capabilities/v6"
+const SetVersion = "canvas-capabilities/v7"
 
 type Registry struct {
 	descriptors map[string]Descriptor
@@ -193,13 +193,14 @@ func (r *Registry) Types() []string {
 
 // AgentList is the kernel-facing descriptor set. VisualOnly types remain
 // available to the editor but are absent from Agent creation, state projection
-// and document discovery.
+// and document discovery. Every returned descriptor is narrowed by
+// AgentDescriptor: the four exclusion categories never reach the Agent surface.
 func (r *Registry) AgentList() []Descriptor {
 	items := r.List()
 	out := make([]Descriptor, 0, len(items))
 	for _, d := range items {
 		if !d.VisualOnly {
-			out = append(out, d)
+			out = append(out, AgentDescriptor(d))
 		}
 	}
 	return out

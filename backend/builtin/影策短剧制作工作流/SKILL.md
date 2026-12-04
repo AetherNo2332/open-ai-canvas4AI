@@ -71,7 +71,7 @@ metadata:
 
 改动上游版本时，只将受影响的下游标为待复核，保留旧版本和仍有效的结果。
 
-画布操作顺序仍遵循真实能力：复用已核实节点；使用 `canvas_list_node_types` 查合法类型；分镜先写剧情和风格要求再调用 `storyboard` 的 `split`，修改前 `storyboard` 的 `read`；角色卡通过 `canvas_create_character` 创建，不用 `canvas_apply_ops` 新建文本节点冒充；普通节点/引用通过 `canvas_apply_ops`；整理使用 `canvas_arrange_nodes`。工具参数、审批和失败恢复以系统级合同及本轮真实 schema 为准。
+画布操作顺序仍遵循真实能力：复用已核实节点；使用 `canvas_list_node_types` 查合法类型；分镜先写剧情和风格要求再调用 `storyboard` 的 `split`，修改前 `storyboard` 的 `read`；角色卡通过 `canvas_create_character` 创建，不用 `canvas_apply_ops` 新建文本节点冒充；普通节点/引用通过 `canvas_apply_ops`；布局由用户在画布上手工调整。工具参数、审批和失败恢复以系统级合同及本轮真实 schema 为准。
 
 ### 写入与生成
 

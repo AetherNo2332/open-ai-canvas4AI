@@ -28,7 +28,7 @@ func TestAgentParityPiRepairScopeKeepsEligibleCatalogAndRestrictsExecution(t *te
 		state.AdvertisedToolNames = cloudAgentToolNames(state.Canonical.Tools)
 		calls := []cloudAgentCall{
 			parityCall("canvas_get_state", map[string]any{}),
-			parityCall("canvas_arrange_nodes", map[string]any{}),
+			parityCall("canvas_edit_batch_table", map[string]any{}),
 		}
 		admission := cloudAgentPreflightBatch(state, calls)
 		if !admission[0].Allowed || admission[1].Allowed || admission[1].Issue != cloudAgentAdmissionInvalidOutput {
@@ -50,7 +50,7 @@ func TestAgentParityPiRepairScopeKeepsEligibleCatalogAndRestrictsExecution(t *te
 			request := state.Canonical
 			switch kind {
 			case "readonly":
-				state.Request.PermissionMode = "read_only"
+				state.Request.readOnlyProfile = true
 			case "child role":
 				state.Subagent = &SubagentRuntime{LinkID: "child-link", ParentRunID: "parent", ChildRunID: run.ID, Depth: 1}
 			case "unknown tool":

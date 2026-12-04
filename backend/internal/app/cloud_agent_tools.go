@@ -60,7 +60,7 @@ func sortedCloudAgentIDs(ids []string) []string {
 
 const (
 	cloudAgentPromptCacheSchemaVersion = "cloud-agent-prompt-cache/v2"
-	cloudAgentToolSchemaVersion        = "cloud-agent-tools/v30"
+	cloudAgentToolSchemaVersion        = "cloud-agent-tools/v32"
 )
 
 func cloudAgentPromptCacheIdentity(req CloudAgentRequest, policy cloudAgentPolicySnapshot) string {
@@ -152,7 +152,7 @@ func cloudAgentPatchSchema() map[string]any {
 			variants[key] = append(variants[key], property)
 		}
 	}
-	for _, descriptor := range canvasCapabilityRegistry.List() {
+	for _, descriptor := range canvasCapabilityRegistry.AgentList() {
 		if !descriptor.CanUpdate {
 			continue
 		}
@@ -291,7 +291,7 @@ func cloudAgentWrite(name string) bool {
 		return true
 	}
 	// director 按名字判定为写，具体调用用 cloudAgentWriteCall 按 action 放过 read。
-	return name == "canvas_apply_ops" || name == "canvas_arrange_nodes" || name == "generate_media" || name == "storyboard" || name == "canvas_edit_batch_table" || name == "canvas_create_character" || name == "shortplay_asset" || name == cloudAgentDirectorTool
+	return name == "canvas_apply_ops" || name == "generate_media" || name == "storyboard" || name == "canvas_edit_batch_table" || name == "canvas_create_character" || name == "shortplay_asset" || name == cloudAgentDirectorTool
 }
 
 // cloudAgentCanvasWriteTool 标记"调用返回即表示已经落到画布上"的写入工具。
@@ -304,7 +304,7 @@ func cloudAgentWrite(name string) bool {
 // generate_media 创建草稿并进入独立审批，回执口径不同，故不在此列。
 func cloudAgentCanvasWriteTool(name string) bool {
 	switch name {
-	case "canvas_apply_ops", "canvas_undo", "canvas_redo", "canvas_bind_asset", "canvas_arrange_nodes", "storyboard", "canvas_edit_batch_table", "canvas_create_character":
+	case "canvas_apply_ops", "canvas_undo", "canvas_redo", "canvas_bind_asset", "storyboard", "canvas_edit_batch_table", "canvas_create_character":
 		return true
 	default:
 		return false
@@ -327,8 +327,8 @@ func validateCloudAgentID(value, label string, maxRunes int) error {
 }
 
 type agentCanvasArgs struct {
-	SnapshotHash string          `json:"snapshotHash"`
-	Ops          []agentCanvasOp `json:"ops"`
+	// 没有快照令牌：这次修改依据的版本由服务端读账本判定（见 cloud_agent_read_ledger.go）。
+	Ops []agentCanvasOp `json:"ops"`
 }
 
 type agentCanvasOp struct {
@@ -359,6 +359,11 @@ type agentCanvasOp struct {
 
 // Explicit node creation and edges only; no generic metadata, media URL or deletion.
 func applyCloudAgentCanvas(repo *repository.Repository, userID, canvasID string, call cloudAgentCall, policy RuntimePolicySetting, storyboardDisabled bool, recorder ...cloudAgentMutationRecorder) (any, error) {
+	return applyCloudAgentCanvasWithLedger(repo, userID, canvasID, call, policy, storyboardDisabled, nil, recorder...)
+}
+
+// applyCloudAgentCanvasWithLedger 是带读账本的写入口：账本由运行态提供，模型不再携带版本令牌。
+func applyCloudAgentCanvasWithLedger(repo *repository.Repository, userID, canvasID string, call cloudAgentCall, policy RuntimePolicySetting, storyboardDisabled bool, ledger *cloudAgentCanvasReadLedger, recorder ...cloudAgentMutationRecorder) (any, error) {
 	// 真实执行入口的独立复核：审批记录可能是关闭连线操作之前留下的，恢复后不能靠旧批准
 	// 把已停用的操作写进画布。预览入口的校验不能替写入路径背书。
 	pending, err := decodeCloudAgentCanvasArgs(call.Function.Arguments)
@@ -368,23 +373,24 @@ func applyCloudAgentCanvas(repo *repository.Repository, userID, canvasID string,
 	if err = validateCloudAgentReferenceOperations(pending.Ops); err != nil {
 		return nil, err
 	}
-	plan, err := prepareCloudAgentCanvasMutation(repo, userID, canvasID, call, storyboardDisabled)
+	plan, err := prepareCloudAgentCanvasMutation(repo, userID, canvasID, call, storyboardDisabled, ledger)
 	if err != nil {
 		return nil, err
 	}
+	beforeRevision := plan.Canvas.Revision
 	if err = saveCloudAgentDocument(repo, plan.Canvas, plan.Document, policy); err != nil {
 		return nil, err
 	}
 	if len(recorder) > 0 && recorder[0] != nil {
 		if err := recorder[0](repo, cloudAgentMutationInput{
-			UserID:             userID,
-			CanvasID:           canvasID,
-			StepID:             call.ID,
-			Operation:          "canvas_apply_ops",
-			BeforeSnapshotHash: plan.BeforeSnapshotHash,
-			AfterSnapshotHash:  cloudAgentCanvasHash(plan.Document),
-			BeforeJSON:         plan.BeforeJSON,
-			Preview:            &plan.Preview,
+			UserID:         userID,
+			CanvasID:       canvasID,
+			StepID:         call.ID,
+			Operation:      "canvas_apply_ops",
+			BeforeRevision: beforeRevision,
+			AfterRevision:  plan.Canvas.Revision,
+			BeforeJSON:     plan.BeforeJSON,
+			Preview:        &plan.Preview,
 		}); err != nil {
 			return nil, err
 		}
@@ -479,14 +485,13 @@ func creationMaps(value any) []map[string]any {
 // Only server-registered canvas capabilities are exposed to the model. UI-only
 // renderers are not a persistence or authorization contract.
 func cloudAgentNodeTypes() map[string]any {
-	types := make([]map[string]any, 0, len(canvasCapabilityRegistry.List()))
-	for _, capability := range canvasCapabilityRegistry.List() {
+	types := make([]map[string]any, 0, len(canvasCapabilityRegistry.AgentList()))
+	for _, capability := range canvasCapabilityRegistry.AgentList() {
 		item := map[string]any{
-			"type":        capability.Type,
-			"label":       capability.Label,
-			"purpose":     capability.Purpose,
-			"defaultSize": map[string]any{"width": capability.DefaultWidth, "height": capability.DefaultHeight},
-			"canUpdate":   capability.CanUpdate,
+			"type":      capability.Type,
+			"label":     capability.Label,
+			"purpose":   capability.Purpose,
+			"canUpdate": capability.CanUpdate,
 		}
 		if variant := capability.Variant; variant != nil {
 			// 变体不能 add_node；画布里按 type+metadata.workflowKind 识别，读取结果以 kind 标出。

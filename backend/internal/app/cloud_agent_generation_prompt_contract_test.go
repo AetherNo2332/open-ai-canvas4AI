@@ -60,8 +60,8 @@ func TestCloudAgentGenerationContinuationPrompts(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawSchema), &artifact); err != nil {
 		t.Fatalf("decode tool schema artifact: %v", err)
 	}
-	if artifact.SchemaVersion != "cloud-agent-tools/v30" {
-		t.Fatalf("tool schema version = %q, want cloud-agent-tools/v30", artifact.SchemaVersion)
+	if artifact.SchemaVersion != "cloud-agent-tools/v32" {
+		t.Fatalf("tool schema version = %q, want cloud-agent-tools/v32", artifact.SchemaVersion)
 	}
 	if strings.Contains(rawSchema, "wait_generations") {
 		t.Fatal("tool schema artifact still exposes wait_generations")
@@ -87,10 +87,10 @@ func TestCloudAgentGenerationContinuationPrompts(t *testing.T) {
 	}
 
 	wire := read(filepath.Join(filepath.Dir(agentToolSchemaArtifactPath(t)), "PI_WIRE_IDENTITY.json"))
-	if !strings.Contains(wire, `"protocolVersion": "canvas-pi-wire/v8"`) {
+	if !strings.Contains(wire, `"protocolVersion": "canvas-pi-wire/v9"`) {
 		t.Fatalf("wire identity was not bumped to v8: %s", wire)
 	}
-	if cloudAgentToolSchemaVersion != "cloud-agent-tools/v30" {
+	if cloudAgentToolSchemaVersion != "cloud-agent-tools/v32" {
 		t.Fatalf("runtime tool schema version = %q", cloudAgentToolSchemaVersion)
 	}
 }

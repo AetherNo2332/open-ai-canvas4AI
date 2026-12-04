@@ -10,7 +10,7 @@
 
 `canvas_apply_ops` 每项必填 `type/id`；`add_node` 另需 `nodeType`，仅可另给 `title/content/x/y`。尺寸与样式（`width/height/folderStyle/folderTheme/frame/locked`）须用后续 `update_node.patch`，不能塞入 `add_node`。创建与可写字段按节点能力卡选择：能作为引用输入不代表能创建或任意编辑。不要用普通节点的 `content`/Markdown 假装结构化分镜或批量表，也不要写任意 `metadata`、媒体 URL、任务状态或生成产物，更不要写 `connections` 或托管归属标记。
 
-创建时通常省略坐标，让服务端落位。只在用户要求整理或新增节点造成重叠时整理；本轮提供 `canvas_arrange_nodes` 时优先使用，其 `dryRun` 是预演，不是已保存。若未提供，只在本轮已授权 `canvas_apply_ops.update_node` 的情况下修改 `patch.x/y`，写后回读核对节点边界；无写权限则说明限制。`reorder_nodes` 只调整业务顺序，不排坐标。
+创建时通常省略坐标，让服务端落位。本轮不提供布局工具：用户要求整理或新增节点造成重叠时，说明需在画布上手工调整，不要写 `patch.x/y`。`reorder_nodes` 只调整业务顺序，不排坐标。
 
 `set_parent` 只改变容器归属，不负责排版。前端放入折叠文件夹的交互可能重新布局；不能把该行为类推为每次服务端分组。使用写入回执的新快照继续操作，需要精确位置时先回读；收到 `stale_snapshot` 必须重新读取，不能猜测是何操作改了坐标。
 

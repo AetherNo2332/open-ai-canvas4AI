@@ -15,9 +15,11 @@ func TestCloudAgentCanvasApprovalPreviewDescribesUpdateTargetAndFields(t *testin
 		t.Fatal(err)
 	}
 	newTitle := "满月庆祝视频草稿（舒缓呼吸感）"
-	newPrompt := "private next prompt"
+	newStatus := "archived"
+	// 媒体节点的 metadata.composerContent 是提示词历史副本，已退出 Agent 写面；
+	// 这里用仍在声明内的用途状态验证审批预览的字段清单。
 	items, err := applyCloudAgentCanvasPlan(doc, []agentCanvasOp{{
-		Type: "update_node", ID: "video-1", Patch: map[string]any{"title": newTitle, "content": newPrompt},
+		Type: "update_node", ID: "video-1", Patch: map[string]any{"title": newTitle, "usageStatus": newStatus},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +31,7 @@ func TestCloudAgentCanvasApprovalPreviewDescribesUpdateTargetAndFields(t *testin
 	if item.NodeTitle != "满月庆祝视频草稿" || item.NodeType != "video" || item.NodeTypeLabel != "视频" {
 		t.Fatalf("preview lost target identity: %+v", item)
 	}
-	if item.ResultTitle != newTitle || strings.Join(item.Fields, "、") != "节点名称、下一版提示词" {
+	if item.ResultTitle != newTitle || strings.Join(item.Fields, "、") != "节点名称、素材用途状态" {
 		t.Fatalf("preview lost changed fields: %+v", item)
 	}
 	raw, _ := json.Marshal(item)
@@ -37,8 +39,11 @@ func TestCloudAgentCanvasApprovalPreviewDescribesUpdateTargetAndFields(t *testin
 		t.Fatalf("preview exposed private content or internal id: %s", raw)
 	}
 	metadata := doc["nodes"].([]map[string]any)[0]["metadata"].(map[string]any)
-	if metadata["content"] != "已提交结果" || metadata["prompt"] != "private prompt" || metadata["composerContent"] != newPrompt {
+	if metadata["content"] != "已提交结果" || metadata["prompt"] != "private prompt" || metadata["composerContent"] != nil {
 		t.Fatalf("preview mutated media result incorrectly: %+v", metadata)
+	}
+	if metadata["usageStatus"] != newStatus {
+		t.Fatalf("declared field was not applied: %+v", metadata)
 	}
 }
 

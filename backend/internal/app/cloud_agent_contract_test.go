@@ -157,8 +157,8 @@ func TestCloudAgentToolsFollowCanvasCapabilityRegistry(t *testing.T) {
 		t.Fatal("canvas write tool is missing")
 	}
 	ops := apply["properties"].(map[string]any)["ops"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	if got := ops["nodeType"].(map[string]any)["enum"]; !reflect.DeepEqual(got, canvasCapabilityRegistry.Types()) {
-		t.Fatalf("node types differ from registry: %v", got)
+	if got := ops["nodeType"].(map[string]any)["enum"]; !reflect.DeepEqual(got, canvasCapabilityRegistry.AgentTypes()) {
+		t.Fatalf("node types differ from Agent registry: %v", got)
 	}
 	patch := ops["patch"].(map[string]any)["properties"].(map[string]any)
 	nodeTypes := cloudAgentNodeTypes()["nodes"].([]map[string]any)
@@ -166,7 +166,7 @@ func TestCloudAgentToolsFollowCanvasCapabilityRegistry(t *testing.T) {
 	for _, item := range nodeTypes {
 		nodeTypeDefinitions[item["type"].(string)] = item
 	}
-	for _, descriptor := range canvasCapabilityRegistry.List() {
+	for _, descriptor := range canvasCapabilityRegistry.AgentList() {
 		if !descriptor.CanUpdate && len(descriptor.PatchFields) != 0 {
 			t.Fatalf("non-updateable capability %s declares dead patch fields", descriptor.Type)
 		}
@@ -193,22 +193,38 @@ func TestCloudAgentToolsFollowCanvasCapabilityRegistry(t *testing.T) {
 	if got := functions["generate_media"]["properties"].(map[string]any)["mode"].(map[string]any)["enum"]; !reflect.DeepEqual(got, cloudAgentGenerationModeNames()) {
 		t.Fatalf("generation modes differ from implemented adapters: %v", got)
 	}
-	if got := CloudAgentCapabilitySetInfo(); got.Hash != canvasCapabilityRegistry.Hash() || got.Version != capability.SetVersion || !reflect.DeepEqual(got.Nodes, canvasCapabilityRegistry.Types()) {
-		t.Fatalf("capability endpoint info differs from registry: %+v", got)
+	if got := CloudAgentCapabilitySetInfo(); got.Hash != canvasCapabilityRegistry.Hash() || got.Version != capability.SetVersion || !reflect.DeepEqual(got.Nodes, canvasCapabilityRegistry.AgentTypes()) {
+		t.Fatalf("capability endpoint info differs from Agent registry: %+v", got)
+	}
+	for _, hidden := range []string{"x", "y", "width", "height", "manualSize", "locked", "fontSize", "model", "size", "imageBatchExpanded", "richText"} {
+		if _, exists := patch[hidden]; exists {
+			t.Fatalf("Agent patch schema still exposes hidden field %s", hidden)
+		}
 	}
 }
 
 func TestCloudAgentImageWorkUsesSharedMultimodalAndGenerationTools(t *testing.T) {
-	for _, permission := range []string{"auto", "read_only"} {
-		req := tierAutoRequest()
-		req.PermissionMode = permission
-		names := cloudAgentToolNames(cloudAgentTools(req))
-		if !containsToolName(names, "canvas_inspect_image") {
-			t.Fatal("multimodal inspection missing")
-		}
-		if containsToolName(names, "generate_media") != (permission != "read_only") {
-			t.Fatalf("shared image generation bypassed permissions: %v", names)
-		}
+	for _, tc := range []struct {
+		name     string
+		readOnly bool
+		wantGen  bool
+	}{
+		{"auto", false, true},
+		{"request_approval", false, true},
+		{"read-only profile", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := tierAutoRequest()
+			req.PermissionMode = "auto"
+			req.readOnlyProfile = tc.readOnly
+			names := cloudAgentToolNames(cloudAgentTools(req))
+			if !containsToolName(names, "canvas_inspect_image") {
+				t.Fatal("multimodal inspection missing")
+			}
+			if containsToolName(names, "generate_media") != tc.wantGen {
+				t.Fatalf("shared image generation bypassed permissions: %v", names)
+			}
+		})
 	}
 }
 
@@ -218,7 +234,7 @@ func TestCloudAgentPolicyUsesNativeSkillsWithoutInliningSkillBody(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(text, skill.Instruction) || !strings.Contains(text, `"skillRuntimeMode":"pi-native"`) || strings.Contains(text, `"skills":[`) {
+	if strings.Contains(text, skill.Instruction) || strings.Contains(text, `"skillRuntimeMode"`) || strings.Contains(text, `"skills":[`) {
 		t.Fatalf("compiled policy did not publish a safe on-demand skill manifest: %s", text)
 	}
 }
@@ -319,7 +335,13 @@ func TestCloudAgentCanvasStateDoesNotForwardUnknownObjectFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := view.(map[string]any)["nodes"].([]any)[0].(map[string]any)
-	if item["status"] != nil || item["position"].(map[string]any)["storageKey"] != nil || item["content"] != "画面内容" {
+	if _, leaked := item["position"]; leaked {
+		t.Fatalf("position must not be projected to model context: %v", item)
+	}
+	if _, leaked := item["width"]; leaked {
+		t.Fatalf("width must not be projected to model context: %v", item)
+	}
+	if item["status"] != nil || item["content"] != "画面内容" {
 		t.Fatalf("unsafe object fields leaked into model context: %v", item)
 	}
 }

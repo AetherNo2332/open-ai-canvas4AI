@@ -51,7 +51,7 @@ func TestCloudAgentLoadoutReadOnlyStillHidesWrites(t *testing.T) {
 	req := tierAutoRequest()
 	req.PermissionMode = "read_only"
 	names := cloudAgentAdvertisedToolNames(req)
-	for _, hidden := range []string{"canvas_apply_ops", "canvas_arrange_nodes", "generate_media", "canvas_edit_batch_table"} {
+	for _, hidden := range []string{"canvas_apply_ops", "generate_media", "canvas_edit_batch_table"} {
 		if containsToolName(names, hidden) {
 			t.Fatalf("read_only advertised write/generate tool %q: %v", hidden, names)
 		}

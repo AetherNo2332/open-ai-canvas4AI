@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "cloud-agent-tools/v30",
+  "schemaVersion": "cloud-agent-tools/v32",
   "tools": [
     {
       "function": {
@@ -72,7 +72,7 @@
     },
     {
       "function": {
-        "description": "信息不足且选择显著影响结果时问一个问题。options 必须是 2-6 个对象组成的 JSON 数组，不是字符串或字符串数组。例如 {\"question\":\"选择风格？\",\"options\":[{\"label\":\"写实\"},{\"label\":\"动画\",\"detail\":\"手绘质感\"}]}。调用后本轮结束，用户回复后续轮。已指定方向、授权自主决定或有安全默认值时直接执行。",
+        "description": "信息不足且选择显著影响结果时问一个问题。options 必须是 2-6 个对象组成的 JSON 数组，不是字符串或字符串数组。例如 {\"question\":\"选择风格？\",\"options\":[{\"label\":\"写实\"},{\"label\":\"动画\",\"detail\":\"手绘质感\"}]}。字段问询用 fields（与 options 至少给一个），可带 round/previousQuestionIds；超轮次或重复时切到 defaulted。调用后本轮结束，用户回复后续轮。已指定方向、授权自主决定或有安全默认值时直接执行。",
         "name": "ask_user",
         "parameters": {
           "additionalProperties": false,
@@ -80,6 +80,82 @@
             "allowFreeform": {
               "description": "是否同时允许用户自己输入（默认允许）",
               "type": "boolean"
+            },
+            "fields": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "allowCustom": {
+                    "type": "boolean"
+                  },
+                  "defaultValue": {},
+                  "id": {
+                    "description": "字段 ID",
+                    "type": "string"
+                  },
+                  "options": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "detail": {
+                          "description": "补充说明",
+                          "type": "string"
+                        },
+                        "label": {
+                          "description": "候选文字",
+                          "type": "string"
+                        },
+                        "recommended": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "label"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "placeholder": {
+                    "description": "输入提示",
+                    "type": "string"
+                  },
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "section": {
+                    "description": "分组",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "标题",
+                    "type": "string"
+                  },
+                  "type": {
+                    "enum": [
+                      "segmented",
+                      "single_select",
+                      "multi_select",
+                      "textarea",
+                      "text"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "type"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16,
+              "type": "array"
+            },
+            "maxRounds": {
+              "minimum": 1,
+              "type": "integer"
             },
             "options": {
               "items": {
@@ -103,14 +179,26 @@
               "minItems": 2,
               "type": "array"
             },
+            "previousQuestionIds": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "question": {
               "description": "要用户决定的这一个问题，一句话说清",
               "type": "string"
+            },
+            "recordDecision": {
+              "type": "boolean"
+            },
+            "round": {
+              "minimum": 1,
+              "type": "integer"
             }
           },
           "required": [
-            "question",
-            "options"
+            "question"
           ],
           "type": "object"
         }
@@ -119,7 +207,7 @@
     },
     {
       "function": {
-        "description": "summary 必填，为最终答复全文。可选 continuation 仅限本轮已提交生成：when 只能 all_generations_terminal，instruction 必填（检查成功项、汇总失败项、不自动重试）；全部终态后只续接一次，普通收尾不续接，提交后不等待、不轮询。通过后持久化回执、最终消息与 completed 终态，返回 committed/runId/finalMessageId，可按原调用恢复且不重复发布。待办不阻止收尾。completionBlocked=true 时按 blockers/requiredAction 处理未送达插话或子代理协议，无需清空待办；仍需工具或审批时继续处理，已保存不等于用户已看见。",
+        "description": "summary 必填，为最终答复全文。可选 continuation 仅限本轮已提交生成：when 只能 all_generations_terminal，instruction 必填（检查成功项、汇总失败项、不自动重试）；全部终态后只续接一次，普通收尾不续接，提交后不等待、不轮询。通过后持久化回执、最终消息与 completed 终态，返回 committed/runId/finalMessageId，可按原调用恢复且不重复发布。待办不阻止收尾。completionBlocked=true 时按 blockers/requiredAction 处理未送达插话或输出截断，无需清空待办；仍需工具或审批时继续处理，已保存不等于用户已看见。",
         "name": "finish_run",
         "parameters": {
           "additionalProperties": false,
@@ -159,7 +247,100 @@
     },
     {
       "function": {
-        "description": "导演台工具。read 无 sceneId/nodeId 返回目录，有则返回场景、坐标、snapshotHash/nodeId。create_scene 按 template 建场景并绑定节点。apply_patch 用 operations，必带 expectedSceneHash；角色绑定同时传 characterAssetId/characterVersionId/referenceNodeId，取自角色卡 character.assetId/character.versionId 和节点 id。preview 录制白模，仅 completed 有 videoResourceId，viewport_unavailable 可重试。写入及 preview 按权限审批并打开导演台；只读仅 read。",
+        "description": "列出本会话创建的子会话：每项只有 name 与 state（running=还在跑，waiting_approval=卡在审批等人点，done=已结束，unknown=查不到）。不返回正文，要正文让子会话回报。仅行动前一次性核查，不要轮询。",
+        "name": "conversation_status",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "创建专职子会话并立刻起一轮（独立上下文，适合把一个环节整个交出去）。focusNodeTitles 写上游节点标题（如「第 3 集正文」），首轮自动预读正文，无需先取 ID。返回 conversationName；创建后直接结束本轮，不要轮询。",
+        "name": "conversation_create",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "focusNodeTitles": {
+              "items": {
+                "description": "子会话首轮聚焦的画布节点标题，如「第 3 集正文」「BIB-01」；服务端解析成真实节点 ID",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "name": {
+              "description": "语义化短名（≤24 字符，如：分镜处理），不接受随机字符串",
+              "type": "string"
+            },
+            "prewarm": {
+              "description": "可选：子会话开工前的多行只读命令程序；当前基座尚未回植 prewarm，传入会被明确拒绝",
+              "type": "string"
+            },
+            "prompt": {
+              "description": "第一条消息：写清目标与「完成后用会话消息发送工具回报给谁」",
+              "type": "string"
+            },
+            "skillIds": {
+              "description": "按需挂载或留空",
+              "items": {
+                "description": "要挂载的技能 ID；不传即不挂载，不继承本会话技能",
+                "type": "string"
+              },
+              "maxItems": 8,
+              "type": "array"
+            },
+            "taskProfile": {
+              "description": "可选子工序配方名：当前基座尚未回植 preset，传入会被明确拒绝",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "prompt"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "向另一会话发消息（≤4000 字符）：to 与 toParent 二选一，不能发给自己或跨画布。已结束按 continueTurn 决定是否新起一轮（新计费）。",
+        "name": "conversation_send",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "continueTurn": {
+              "description": "默认 true：目标已结束时新起一轮（新计费）；false 只入队",
+              "type": "boolean"
+            },
+            "text": {
+              "description": "消息正文",
+              "type": "string"
+            },
+            "to": {
+              "description": "目标会话 name",
+              "type": "string"
+            },
+            "toParent": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "导演台工具。read 无 sceneId/nodeId 返回目录，有则返回场景、坐标和 nodeId。create_scene 按 template 建场景并绑定节点。apply_patch 用 operations，先读取场景当前状态；角色绑定同时传 characterAssetId/characterVersionId/referenceNodeId，取自角色卡 character.assetId/character.versionId 和节点 id。preview 录制白模，仅 completed 有 videoResourceId，viewport_unavailable 可重试。写入及 preview 按权限审批并打开导演台；只读仅 read。",
         "name": "director",
         "parameters": {
           "additionalProperties": false,
@@ -189,8 +370,7 @@
               },
               "required": [
                 "sceneId",
-                "patch",
-                "expectedSceneHash"
+                "patch"
               ]
             },
             {
@@ -210,11 +390,6 @@
                 "apply_patch",
                 "preview"
               ],
-              "type": "string"
-            },
-            "expectedSceneHash": {
-              "description": "read 返回的场景 snapshotHash；apply_patch 必填",
-              "maxLength": 128,
               "type": "string"
             },
             "nodeId": {
@@ -880,7 +1055,7 @@
     },
     {
       "function": {
-        "description": "分页读取节点正文或分镜行文本。分镜续读须同时指定 rowId 和 field。offset/limit 是 Unicode 字符计数；hasMore=false 才表示读到末尾。返回 snapshotHash 可用于精确编辑。",
+        "description": "分页读取节点正文或分镜行文本。分镜续读须同时指定 rowId 和 field。offset/limit 是 Unicode 字符计数；hasMore=false 才表示读到末尾；返回内容可用于精确编辑。",
         "name": "canvas_read_content",
         "parameters": {
           "additionalProperties": false,
@@ -1045,17 +1220,13 @@
     },
     {
       "function": {
-        "description": "画布目录命令，先用 help 查用法；节点字段路径为 ./\u003c节点ID\u003e/\u003c字段\u003e.\u003cext\u003e，子节点为 ./\u003csubmapID\u003e/\u003clocalId\u003e/\u003c字段\u003e.\u003cext\u003e。ls --types 查类型，cat 读字段，new/dup/mv/rm/edit/sed 或 heredoc 写画布，run 按节点字段生成并走批次审批。写入带最新 snapshotHash；锁定节点拒写，rm 始终审批。dup 子树重映射内部引用、不复制外部引用。支持 \u0026\u0026、;、换行及 cat/head/tail 管道，失败整条回滚，不支持 ||。preset 仅 list；模板保存、删除走页面。",
+        "description": "画布目录命令，先用 help 查用法；节点字段路径为 ./\u003c节点ID\u003e/\u003c字段\u003e.\u003cext\u003e，子节点为 ./\u003csubmapID\u003e/\u003clocalId\u003e/\u003c字段\u003e.\u003cext\u003e。ls --types 查类型，cat 读字段，new/dup/mv/rm/edit/sed 或 heredoc 写画布，run 按节点字段生成并走批次审批。写入按读取到的当前画布状态校验；锁定节点拒写，rm 始终审批。dup 子树重映射内部引用、不复制外部引用。支持 \u0026\u0026、;、换行及 cat/head/tail 管道，失败整条回滚，不支持 ||。preset 仅 list；模板保存、删除走页面。",
         "name": "canvas",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "command": {
               "description": "命令行：pwd/ls/cat/grep/wc/head/tail/find/help/log/preset 只读；new/dup/mv/rm/edit/sed 与 cat \u003e 写画布；run 按节点字段批量生成并走批次审批。支持 \u0026\u0026、;、换行与 cat/head/tail 管道；rm 任何权限模式都要审批",
-              "type": "string"
-            },
-            "snapshotHash": {
-              "description": "写命令使用的画布快照；审批前服务端会固化。只读命令可省略",
               "type": "string"
             }
           },
@@ -1069,7 +1240,7 @@
     },
     {
       "function": {
-        "description": "分页读取任务类型、并发数、参考列、任务行和就绪预览，每页最多20行，返回真实rowId/snapshotHash。参考列 mentionToken（如 @参考图1）可写提示词；后续编辑使用最新ID。",
+        "description": "分页读取任务类型、并发数、参考列、任务行和就绪预览，每页最多20行，返回真实 rowId 与当前行状态。参考列 mentionToken（如 @参考图1）可写提示词；后续编辑使用最新ID。",
         "name": "canvas_read_batch_table",
         "parameters": {
           "additionalProperties": false,
@@ -1300,15 +1471,8 @@
         "name": "canvas_undo",
         "parameters": {
           "additionalProperties": false,
-          "properties": {
-            "snapshotHash": {
-              "description": "当前画布快照",
-              "type": "string"
-            }
-          },
-          "required": [
-            "snapshotHash"
-          ],
+          "properties": {},
+          "required": [],
           "type": "object"
         }
       },
@@ -1320,15 +1484,8 @@
         "name": "canvas_redo",
         "parameters": {
           "additionalProperties": false,
-          "properties": {
-            "snapshotHash": {
-              "description": "当前画布快照",
-              "type": "string"
-            }
-          },
-          "required": [
-            "snapshotHash"
-          ],
+          "properties": {},
+          "required": [],
           "type": "object"
         }
       },
@@ -1429,14 +1586,9 @@
             "nodeId": {
               "description": "目标节点 ID",
               "type": "string"
-            },
-            "snapshotHash": {
-              "description": "最新画布快照",
-              "type": "string"
             }
           },
           "required": [
-            "snapshotHash",
             "nodeId",
             "assetId"
           ],
@@ -1540,7 +1692,7 @@
     },
     {
       "function": {
-        "description": "read 读取原表及快照。先用 ask_user 确认拆镜方案，再用 write_rows 批量写回原表，保留锁定行及产物。split/resplit 供明确要求的旧流程。",
+        "description": "read 读取原表及当前状态。先用 ask_user 确认拆镜方案，再用 write_rows 批量写回原表，保留锁定行及产物。split/resplit 供明确要求的旧流程。",
         "name": "storyboard",
         "parameters": {
           "additionalProperties": false,
@@ -1814,13 +1966,9 @@
                 "patch": {},
                 "rowId": {},
                 "rowIds": {},
-                "snapshotHash": {},
                 "storyboardRevision": {},
                 "updates": {}
               },
-              "required": [
-                "snapshotHash"
-              ],
               "type": "object"
             },
             {
@@ -1850,11 +1998,9 @@
                 "nodeId": {},
                 "operationId": {},
                 "removeRowIds": {},
-                "snapshotHash": {},
                 "updates": {}
               },
               "required": [
-                "snapshotHash",
                 "operationId"
               ],
               "type": "object"
@@ -1893,12 +2039,8 @@
                 "nodeId": {},
                 "operationId": {},
                 "rowId": {},
-                "rowIds": {},
-                "snapshotHash": {}
+                "rowIds": {}
               },
-              "required": [
-                "snapshotHash"
-              ],
               "type": "object"
             },
             {
@@ -1955,11 +2097,9 @@
                 "nodeId": {},
                 "operationId": {},
                 "rowId": {},
-                "rowIds": {},
-                "snapshotHash": {}
+                "rowIds": {}
               },
               "required": [
-                "snapshotHash",
                 "assets"
               ],
               "type": "object"
@@ -2020,12 +2160,8 @@
                 "nodeId": {},
                 "operationId": {},
                 "referenceNodeIds": {},
-                "references": {},
-                "snapshotHash": {}
+                "references": {}
               },
-              "required": [
-                "snapshotHash"
-              ],
               "type": "object"
             },
             {
@@ -2038,11 +2174,9 @@
                 "operationId": {},
                 "outputMode": {},
                 "outputNodeId": {},
-                "rowId": {},
-                "snapshotHash": {}
+                "rowId": {}
               },
               "required": [
-                "snapshotHash",
                 "rowId",
                 "outputMode",
                 "outputNodeId"
@@ -2058,11 +2192,9 @@
                 "nodeId": {},
                 "operationId": {},
                 "outputMode": {},
-                "rowId": {},
-                "snapshotHash": {}
+                "rowId": {}
               },
               "required": [
-                "snapshotHash",
                 "rowId",
                 "outputMode"
               ],
@@ -2531,9 +2663,6 @@
               "minimum": 0,
               "type": "integer"
             },
-            "snapshotHash": {
-              "type": "string"
-            },
             "storyboardRevision": {
               "type": "string"
             },
@@ -2822,7 +2951,7 @@
     },
     {
       "function": {
-        "description": "先读 canvas_read_batch_table 获取真实 rowId 与 snapshotHash。append 可给 patch；update 给 rowId+patch；remove 只给 rowId。set_operation 给 operation，set_concurrency 给 1/5/10，add/remove_reference_column 每次增减一列，set_global_prompt 给 globalPrompt（空串清空）。行 patch 支持 enabled/inputNodeIds/textNodeIds/cells/prompt；cells 键须为现有列 ID，引用须为当前画布匹配类型节点。不写输出、状态、任务或 URL，不提交生成。",
+        "description": "先读 canvas_read_batch_table 获取真实 rowId 与当前行状态。append 可给 patch；update 给 rowId+patch；remove 只给 rowId。set_operation 给 operation，set_concurrency 给 1/5/10，add/remove_reference_column 每次增减一列，set_global_prompt 给 globalPrompt（空串清空）。行 patch 支持 enabled/inputNodeIds/textNodeIds/cells/prompt；cells 键须为现有列 ID，引用须为当前画布匹配类型节点。不写输出、状态、任务或 URL，不提交生成。",
         "name": "canvas_edit_batch_table",
         "parameters": {
           "additionalProperties": false,
@@ -3111,14 +3240,9 @@
             "rowId": {
               "description": "update/remove 使用 canvas_read_batch_table 返回的真实 rowId；其他操作留空",
               "type": "string"
-            },
-            "snapshotHash": {
-              "description": "最近一次批量创作表读取返回的 snapshotHash",
-              "type": "string"
             }
           },
           "required": [
-            "snapshotHash",
             "nodeId",
             "action"
           ],
@@ -3129,7 +3253,7 @@
     },
     {
       "function": {
-        "description": "按 snapshotHash 原子编辑。add_node 只填 nodeType、title/content/x/y，其他字段用 update_node.patch，先查 canvas_list_node_types。delete_node 保留素材。set_parent 的 parentId 空串解除归属。replace_text 要求 match 唯一。排序传全部 ID 各一次。引用写 generationSpec.referenceBindings/inputBindings，分镜用专用工具。归档或恢复用 usageStatus=archived/active。不写任意 metadata、托管标记、任务状态或 URL。use_media_version 切换已有版本，extract_media_version 用已有 versionId 和新 nodeId 生成独立节点，两者无生成费。生成中切换版本后，新结果仅进历史。",
+        "description": "基于读取到的当前画布状态原子编辑。add_node 只填 nodeType、title/content，其他字段用 update_node.patch，先查 canvas_list_node_types。delete_node 保留素材。set_parent 的 parentId 空串解除归属。replace_text 要求 match 唯一。排序传全部 ID 各一次。引用写 generationSpec.referenceBindings/inputBindings，分镜用专用工具。归档或恢复用 usageStatus=archived/active。不写任意 metadata、托管标记、任务状态或 URL。use_media_version 切换已有版本，extract_media_version 用已有 versionId 和新 nodeId 生成独立节点，两者无生成费。生成中切换版本后，新结果仅进历史。",
         "name": "canvas_apply_ops",
         "parameters": {
           "additionalProperties": false,
@@ -3266,19 +3390,16 @@
                   "nodeType": {
                     "enum": [
                       "audio",
-                      "batch-table",
                       "chart",
                       "colorgrade",
                       "compare",
                       "config",
                       "drawing",
-                      "frame",
                       "html",
                       "image",
                       "markdown",
                       "media-conversion",
                       "panorama",
-                      "script",
                       "shortplay-asset",
                       "skill",
                       "submap",
@@ -3434,12 +3555,6 @@
                           "object"
                         ]
                       },
-                      "chapterId": {
-                        "type": "string"
-                      },
-                      "chapterTitle": {
-                        "type": "string"
-                      },
                       "chartKind": {
                         "type": "string"
                       },
@@ -3457,7 +3572,7 @@
                       "content": {
                         "anyOf": [
                           {
-                            "maxLength": 16000,
+                            "maxLength": 1048576,
                             "type": [
                               "string",
                               "null"
@@ -3465,7 +3580,7 @@
                             "x-canvas-resettable": true
                           },
                           {
-                            "maxLength": 1048576,
+                            "maxLength": 16000,
                             "type": [
                               "string",
                               "null"
@@ -3496,33 +3611,6 @@
                       "emotionEdit": {
                         "type": "object"
                       },
-                      "folderAssetFolderId": {
-                        "type": "string"
-                      },
-                      "folderCreatedAt": {
-                        "type": "string"
-                      },
-                      "folderProjectId": {
-                        "type": "string"
-                      },
-                      "folderStyle": {
-                        "type": "string"
-                      },
-                      "folderTheme": {
-                        "type": "string"
-                      },
-                      "folderThemeCover": {
-                        "type": [
-                          "null",
-                          "string"
-                        ]
-                      },
-                      "fontSize": {
-                        "type": "number"
-                      },
-                      "frame": {
-                        "type": "object"
-                      },
                       "freeResize": {
                         "type": "boolean"
                       },
@@ -3550,12 +3638,6 @@
                           "string"
                         ]
                       },
-                      "height": {
-                        "type": "number"
-                      },
-                      "imageBatchExpanded": {
-                        "type": "boolean"
-                      },
                       "imageToolData": {
                         "type": "object"
                       },
@@ -3571,18 +3653,6 @@
                       },
                       "listMode": {
                         "type": "boolean"
-                      },
-                      "locked": {
-                        "type": "boolean"
-                      },
-                      "manualSize": {
-                        "type": "boolean"
-                      },
-                      "model": {
-                        "type": [
-                          "null",
-                          "string"
-                        ]
                       },
                       "panoramaConfig": {
                         "type": "object"
@@ -3630,28 +3700,12 @@
                         ]
                       },
                       "prompt": {
-                        "anyOf": [
-                          {
-                            "maxLength": 16000,
-                            "type": [
-                              "string",
-                              "null"
-                            ],
-                            "x-canvas-resettable": true
-                          },
-                          {
-                            "maxLength": 1048576,
-                            "type": [
-                              "string",
-                              "null"
-                            ],
-                            "x-canvas-resettable": true
-                          }
-                        ],
+                        "maxLength": 1048576,
                         "type": [
                           "string",
                           "null"
-                        ]
+                        ],
+                        "x-canvas-resettable": true
                       },
                       "promptTemplateOperation": {
                         "type": [
@@ -3671,23 +3725,10 @@
                           "string"
                         ]
                       },
-                      "referenceAssetNodeIds": {
-                        "items": {},
-                        "type": [
-                          "array",
-                          "null"
-                        ]
-                      },
                       "referenceSetId": {
                         "type": [
                           "null",
                           "string"
-                        ]
-                      },
-                      "richText": {
-                        "type": [
-                          "null",
-                          "object"
                         ]
                       },
                       "runningHubWorkflowId": {
@@ -3713,21 +3754,6 @@
                           "null",
                           "number"
                         ]
-                      },
-                      "size": {
-                        "type": [
-                          "null",
-                          "string"
-                        ]
-                      },
-                      "storyboardShotCount": {
-                        "type": "string"
-                      },
-                      "storyboardShotDuration": {
-                        "type": "string"
-                      },
-                      "storyboardVideoInputMode": {
-                        "type": "string"
                       },
                       "stylePresetId": {
                         "type": [
@@ -3813,10 +3839,6 @@
                           "string"
                         ]
                       },
-                      "visibleColumns": {
-                        "items": {},
-                        "type": "array"
-                      },
                       "vquality": {
                         "type": [
                           "null",
@@ -3828,9 +3850,6 @@
                           "null",
                           "string"
                         ]
-                      },
-                      "width": {
-                        "type": "number"
                       },
                       "workflowDescription": {
                         "type": [
@@ -3858,12 +3877,6 @@
                           "null",
                           "string"
                         ]
-                      },
-                      "x": {
-                        "type": "number"
-                      },
-                      "y": {
-                        "type": "number"
                       }
                     },
                     "type": "object"
@@ -3905,12 +3918,6 @@
                   "versionId": {
                     "description": "media_versions 返回的版本 id",
                     "type": "string"
-                  },
-                  "x": {
-                    "type": "number"
-                  },
-                  "y": {
-                    "type": "number"
                   }
                 },
                 "required": [
@@ -3921,113 +3928,10 @@
               },
               "maxItems": 20,
               "type": "array"
-            },
-            "snapshotHash": {
-              "description": "canvas_get_state返回的snapshotHash",
-              "type": "string"
             }
           },
           "required": [
-            "snapshotHash",
             "ops"
-          ],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "整理画布节点位置：只改坐标，不改内容、不改引用、不增删节点，先读画布并传 snapshotHash。mode 省略即 auto（有引用关系按依赖分层，否则按媒体类型分区）；groups 为横向分带（label 展示名，可覆盖整组 mode）。nodeIds 省略即整理全部可整理节点（跳过锁定、容器、批次子节点与已归属背板者）。align 对齐/等距，dryRun 只预演；一次最多 50 个节点，单个节点用 update_node 的 x/y。",
-        "name": "canvas_arrange_nodes",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "align": {
-              "enum": [
-                "left",
-                "centerX",
-                "right",
-                "top",
-                "centerY",
-                "bottom",
-                "distributeX",
-                "distributeY"
-              ],
-              "type": "string"
-            },
-            "dryRun": {
-              "description": "true 只预演不写入",
-              "type": "boolean"
-            },
-            "gap": {
-              "description": "分带间距（像素）",
-              "maximum": 400,
-              "minimum": 0,
-              "type": "number"
-            },
-            "groups": {
-              "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "label": {
-                    "description": "分组展示名",
-                    "type": "string"
-                  },
-                  "mode": {
-                    "enum": [
-                      "byType",
-                      "flow",
-                      "row",
-                      "column",
-                      "grid"
-                    ],
-                    "type": "string"
-                  },
-                  "nodeIds": {
-                    "items": {
-                      "description": "节点ID",
-                      "type": "string"
-                    },
-                    "maxItems": 50,
-                    "type": "array"
-                  }
-                },
-                "required": [
-                  "nodeIds"
-                ],
-                "type": "object"
-              },
-              "maxItems": 12,
-              "type": "array"
-            },
-            "mode": {
-              "description": "auto=有连线按依赖否则按类型；flow=按依赖分层；byType=按类型分区；row/column/grid=线性或网格",
-              "enum": [
-                "auto",
-                "flow",
-                "byType",
-                "row",
-                "column",
-                "grid"
-              ],
-              "type": "string"
-            },
-            "nodeIds": {
-              "items": {
-                "description": "节点ID；省略=全部可整理",
-                "type": "string"
-              },
-              "maxItems": 50,
-              "type": "array"
-            },
-            "snapshotHash": {
-              "description": "最近一次画布读取的 snapshotHash",
-              "type": "string"
-            }
-          },
-          "required": [
-            "snapshotHash"
           ],
           "type": "object"
         }
@@ -4224,10 +4128,6 @@
             },
             "size": {
               "description": "图片、视频模式必填；使用模型目录支持的画幅，如9:16，不是像素尺寸",
-              "type": "string"
-            },
-            "snapshotHash": {
-              "description": "可省略：省略时用当前画布内容快照",
               "type": "string"
             },
             "sourceNodeId": {
@@ -4494,10 +4394,6 @@
               "description": "可选：总控 Markdown",
               "type": "string"
             },
-            "snapshotHash": {
-              "description": "最近一次画布读取的 snapshotHash",
-              "type": "string"
-            },
             "storyboardNodeId": {
               "description": "分镜脚本节点ID",
               "type": "string"
@@ -4508,7 +4404,6 @@
             }
           },
           "required": [
-            "snapshotHash",
             "storyboardNodeId"
           ],
           "type": "object"
@@ -4655,156 +4550,6 @@
           },
           "required": [
             "path"
-          ],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "Create one independent child Agent with a name, role label and concrete objective. write=true 申请写入权限：仅当父运行权限为 auto/request_approval 且画布开启子代理写授权时授予；授予后子代理继承父权限模式，预算按父剩余积分切分（maxCredits 可进一步收紧）。",
-        "name": "spawn_subagent",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "instructions": {
-              "maxLength": 4000,
-              "type": "string"
-            },
-            "maxCredits": {
-              "description": "可选：为子代理单独收紧积分预算上限，不超过父当前可划份额",
-              "maximum": 10000000,
-              "minimum": 0,
-              "type": "number"
-            },
-            "maxSteps": {
-              "maximum": 20,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "name": {
-              "maxLength": 80,
-              "type": "string"
-            },
-            "objective": {
-              "maxLength": 4000,
-              "type": "string"
-            },
-            "role": {
-              "maxLength": 80,
-              "type": "string"
-            },
-            "write": {
-              "description": "申请写入权限；默认 false（只读）。回执 writeGranted/writeReason 说明授予结果",
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "name",
-            "role",
-            "objective"
-          ],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "Wait until the parent Agent's active children report a result.",
-        "name": "wait_subagents",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {},
-          "required": [],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "Send a bounded instruction or clarification to one child Agent.",
-        "name": "message_subagent",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "linkId": {
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4000,
-              "type": "string"
-            }
-          },
-          "required": [
-            "linkId",
-            "text"
-          ],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "Read the current status of the parent Agent's children.",
-        "name": "subagent_status",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {},
-          "required": [],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "Send a structured progress, question or result message to the parent Agent.",
-        "name": "send_parent_message",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "kind": {
-              "enum": [
-                "progress",
-                "question",
-                "partial_result",
-                "final_result",
-                "error"
-              ],
-              "type": "string"
-            },
-            "text": {
-              "maxLength": 4000,
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "text"
-          ],
-          "type": "object"
-        }
-      },
-      "type": "function"
-    },
-    {
-      "function": {
-        "description": "Finish this child Agent task and report the final result to the parent.",
-        "name": "finish_subagent",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "summary": {
-              "maxLength": 4000,
-              "type": "string"
-            }
-          },
-          "required": [
-            "summary"
           ],
           "type": "object"
         }

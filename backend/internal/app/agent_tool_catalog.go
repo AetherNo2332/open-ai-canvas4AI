@@ -1,8 +1,6 @@
 package app
 
 import (
-	"strings"
-
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 )
@@ -28,7 +26,7 @@ func cloudAgentSchemaArtifactRequests() []CloudAgentRequest {
 	canvas.Budget.MaxCredits = 1
 	// 短剧顾问是只读业务：目录里不应出现任何写入或画布工具。
 	drama := CloudAgentRequest{
-		PermissionMode: "read_only", Scope: &AgentBusinessScope{Type: "drama", ID: "schema-artifact-drama"},
+		PermissionMode: "request_approval", readOnlyProfile: true, Scope: &AgentBusinessScope{Type: "drama", ID: "schema-artifact-drama"},
 		SkillIDs: []string{"schema-artifact-skill"},
 	}
 	drama.Budget.MaxCredits = 1
@@ -52,24 +50,15 @@ func cloudAgentUnionTools(requests []CloudAgentRequest) []map[string]any {
 }
 
 func backendToolArtifact() AgentToolSchemaArtifact {
-	artifact := AgentToolSchemaArtifact{
+	return AgentToolSchemaArtifact{
 		SchemaVersion: cloudAgentToolSchemaVersion,
 		Tools:         append(cloudAgentUnionTools(cloudAgentSchemaArtifactRequests()), nativeSkillReadToolSchema()),
 	}
-	for _, request := range []CloudAgentRequest{{SubagentEnabled: true, PermissionMode: "read_only", ContextScope: []string{"canvas"}}, {PermissionMode: "read_only", ContextScope: []string{"canvas"}, subagent: &SubagentRuntime{Depth: 1}}} {
-		for _, tool := range cloudAgentTools(request) {
-			name := stringField(tool["function"].(map[string]any), "name")
-			if strings.Contains(name, "subagent") || name == "send_parent_message" {
-				artifact.Tools = append(artifact.Tools, tool)
-			}
-		}
-	}
-	return artifact
 }
 
 func builtinAgentToolRegistry() map[string]agentToolRegistration {
 	catalog := backendToolArtifact().Tools
-	readOnly := agentSchemasByName(compileCloudAgentTools(CloudAgentRequest{PermissionMode: "read_only", ContextScope: []string{"canvas"}}))
+	readOnly := agentSchemasByName(compileCloudAgentTools(CloudAgentRequest{PermissionMode: "request_approval", readOnlyProfile: true, ContextScope: []string{"canvas"}}))
 	noStoryboard := agentSchemasByName(compileCloudAgentTools(CloudAgentRequest{PermissionMode: "auto", ContextScope: []string{"canvas"}, StoryboardDisabled: true}))
 	registrations := make(map[string]agentToolRegistration, len(catalog))
 	for index, schema := range catalog {
@@ -102,7 +91,7 @@ func builtinAgentToolPolicy(name string) agentToolRegistration {
 	case "memory_update":
 		tool.platform, tool.writeOnly = true, true
 		tool.allowed = func(req CloudAgentRequest) bool {
-			return req.subagent == nil && (req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview)
+			return req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview
 		}
 	case "task_get":
 		tool.businesses = []string{"canvas", "drama"}
@@ -114,12 +103,8 @@ func builtinAgentToolPolicy(name string) agentToolRegistration {
 		tool.allowed = func(req CloudAgentRequest) bool { return canvas(req) && req.VisionEnabled }
 	case "storyboard":
 		tool.allowed = func(req CloudAgentRequest) bool { return canvas(req) && !req.StoryboardDisabled }
-	case "spawn_subagent", "wait_subagents", "message_subagent", "subagent_status":
-		tool.allowed = func(req CloudAgentRequest) bool { return req.SubagentEnabled && req.subagent == nil }
-	case "send_parent_message", "finish_subagent":
-		tool.allowed = func(req CloudAgentRequest) bool { return req.subagent != nil }
 	// 短剧资产工具只对短剧工作台的集画布披露：能力目录在画布上限内要给画布、
-	// 生成和子代理工具留空间，自由画布上这两个工具也没有可操作对象。
+	// 生成工具留空间，自由画布上这两个工具也没有可操作对象。
 	case "shortplay_list_assets":
 		tool.allowed = func(req CloudAgentRequest) bool { return canvas(req) && req.ShortplayEnabled }
 	case "shortplay_asset":
@@ -128,9 +113,18 @@ func builtinAgentToolPolicy(name string) agentToolRegistration {
 		"canvas_search_nodes", "canvas_get_state", "canvas_read_batch_table", "canvas":
 		tool.allowed = canvas
 	case "canvas_undo", "canvas_redo", "canvas_bind_asset", "model_list", "canvas_create_character",
-		"canvas_edit_batch_table", "canvas_apply_ops", "canvas_arrange_nodes", "generate_media",
+		"canvas_edit_batch_table", "canvas_apply_ops", "generate_media",
 		"generate_media_batch", "media_batch_control", "canvas_build_board", "canvas_preflight":
 		tool.allowed, tool.writeOnly = canvas, true
+	// 会话族是基础能力：不要求配方声明（BusinessTools 已登记），任何权限模式都可查状态；
+	// 创建与发送写的是别的 run，不参与画布写审批，但只读配置不暴露。
+	// 4AI 没有 internal/agent/tool/policy.go：这里的 case 就是该分支 Policy 行的落点。
+	case "conversation_status":
+		tool.allowed = canvas
+		tool.execute = (*Service).dispatchCloudAgentConversationTool
+	case "conversation_create", "conversation_send":
+		tool.allowed, tool.writeOnly = canvas, true
+		tool.execute = (*Service).dispatchCloudAgentConversationTool
 	default:
 		tool.execute = nil
 	}

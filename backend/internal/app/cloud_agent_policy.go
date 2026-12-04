@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	cloudAgentCompilerVersion  = "cloud-agent-policy-compiler/v8"
+	cloudAgentCompilerVersion  = "cloud-agent-policy-compiler/v9"
 	cloudAgentDefaultReasoning = "off"
 )
 
@@ -112,7 +112,7 @@ func cloudAgentThinkingLevel(mode string, forceOff bool) string {
 func cloudAgentCapabilityGuide() string {
 	var b strings.Builder
 	b.WriteString("节点能力速查（由服务端能力注册表生成，只用于自主路由，不是工具授权）：\n")
-	for _, descriptor := range canvasCapabilityRegistry.List() {
+	for _, descriptor := range canvasCapabilityRegistry.AgentList() {
 		b.WriteString("- ")
 		b.WriteString(descriptor.Label)
 		b.WriteString("（")
@@ -193,50 +193,19 @@ func compileCloudAgentPoliciesForRuntime(req CloudAgentRequest, skills []cloudAg
 	// 工具清单，而 canvas_list_node_types 在可写画布场景下本来就能按需取权威清单。
 	if businessType != "canvas" {
 		// Non-canvas policies must not describe canvas nodes or tools they cannot access.
-	} else if len(req.ContextScope) == 0 || req.PermissionMode == "read_only" {
+	} else if len(req.ContextScope) == 0 || req.readOnlyProfile {
 		b.WriteString(cloudAgentCapabilityGuide())
 	} else {
 		b.WriteString("节点能力与选型：需要节点类型、默认尺寸、连接约束、适用场景和维护代价时调用 canvas_list_node_types 获取权威清单，不要凭记忆猜测 nodeType；由你按任务复杂度自主选择，不为形式强制使用任何节点——单画面、一次性说明或快速试验优先轻量节点，多镜头、镜头连续性、逐镜审查/生成或后续维护优先评估分镜脚本，普通文本或 Markdown 不能伪装成结构化分镜。\n")
 	}
 	recorder.mark(&b, "capabilities", "节点能力与选型")
 	if agentBusinessScope(req).Type == "canvas" {
-		b.WriteString("\n【运行状态】中的 canvas_references 提供服务端观察到的画布素材候选。observationStatus 只描述已有观察；关系梳理无需识图，判断外观或一致性时再看图。cached_needs_validation 须由识图工具核对当前资源。\n")
+		b.WriteString("\n【运行状态】中的 canvas_references 提供服务端观察到的画布素材候选。observationStatus 只描述已有观察；关系梳理无需识图，判断外观或一致性时再看图。cached_needs_validation 须由识图工具核对当前资源。")
 		recorder.mark(&b, "canvasReferences", "画布素材引用规则")
 	}
-	// Behavior belongs to versioned policies; the compiler only projects facts.
-	context := map[string]any{
-		"source": "server_snapshot", "permissionMode": req.PermissionMode,
-		"reasoningMode": mode, "businessType": businessType,
-		"budget": map[string]any{
-			"maxCredits":         req.Budget.MaxCredits,
-			"maxGenerationTasks": req.Budget.MaxGenerationTasks, "maxVideoSeconds": req.Budget.MaxVideoSeconds,
-		},
-		"maxOutputBytes": cloudAgentMaxOutputBytes,
-	}
-	if strings.TrimSpace(canvasSummary) != "" {
-		// Callers may provide a catalog for policy-contract tests or other
-		// isolated compilation paths. The production run path deliberately
-		// passes an empty value and places the catalog in canonical messages so
-		// the stable system prefix remains cacheable.
-		context["canvasSummary"] = canvasSummary
-	}
-	if businessType == "drama" && req.DramaEpisodeID != "" {
-		// A continued Pi session keeps earlier episode snapshots in its transcript.
-		// The current run's target must remain an authoritative system fact so a
-		// newly selected episode is not shadowed by the previous turn.
-		context["drama"] = map[string]string{
-			"episodeId": req.DramaEpisodeID,
-			"readPath":  "drama:episode/" + req.DramaEpisodeID,
-		}
-	}
-	context["skillRuntimeMode"] = skillMode
-	encoded, err := json.Marshal(context)
-	if err != nil {
-		return "", cloudAgentPolicySnapshot{}, fmt.Errorf("encode Agent execution context: %w", err)
-	}
-	b.WriteString("\n\n本轮执行上下文：\n")
-	b.Write(encoded)
-	recorder.mark(&b, "execution", "本轮执行上下文（事实快照）")
+	// 执行上下文（权限/预算/短剧目标/技能模式/输出上限）属于 Run 事实，由 Go 在
+	// projectCloudAgentRunContext 中权威生成 execution_snapshot，不再拼进 system。
+	_ = canvasSummary // 仅为隔离编译测试保留参数；生产目录走 canvas_catalog。
 	snapshot.SystemSegments = recorder.segments
 	text := strings.TrimSpace(b.String())
 	if text == "" {

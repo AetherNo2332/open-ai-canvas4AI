@@ -128,12 +128,12 @@ class DisclosureAcceptance(parity.Acceptance):
         first_view = self.wait_run(first_run)
         self.check("next_round first run completed", first_view["status"] == "completed", status=first_view["status"])
         first_tools = self.tools_at(first_scenario)
-        self.check("first round hides arrange_nodes", "canvas_arrange_nodes" not in first_tools, tools=first_tools)
+        self.check("canvas_arrange_nodes retired in first round", "canvas_arrange_nodes" not in first_tools, tools=first_tools)
         second_run, second_scenario = self.start_prompt(identity, "next_round_recompile", [parity.tool("canvas_get_state")], "整理排版")
         second_view = self.wait_run(second_run)
         second_tools = self.tools_at(second_scenario)
         self.check("next_round second run completed", second_view["status"] == "completed", status=second_view["status"])
-        self.check("next round advertises canvas_arrange_nodes", "canvas_arrange_nodes" in second_tools, tools=second_tools)
+        self.check("canvas_arrange_nodes retired after layout intent", "canvas_arrange_nodes" not in second_tools, tools=second_tools)
 
 
 def main():

@@ -1,17 +1,68 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"yingce/backend/internal/canvascommand/plan"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/observability"
 	"yingce/backend/internal/repository"
 )
+
+// cloudAgentServerTokenArgKeys 列出写调用里由服务端静默注入的令牌参数。
+// 键名来自执行器结构体的 json tag，不进模型可见 schema；模型未携带时才注入，
+// 且只注入到执行用 clone，绝不写回 state.Calls / 审批 CallHash。
+//
+// "canvas" 命令面不在此表内：其写路径 prepareCloudAgentCanvasMutation 已按读账本
+// 对读集对账，gate.RejectModelTokens 又明确拒绝模型携带任何版本令牌；注入既无用
+// 又与命令面契约矛盾，新鲜度完全由服务端读账本（cloudAgentReadLedger + revision CAS）判定。
+var cloudAgentServerTokenArgKeys = map[string]string{
+	"canvas_build_board":      "snapshotHash",
+	"canvas_bind_asset":       "snapshotHash",
+	"canvas_edit_batch_table": "snapshotHash",
+	"canvas_undo":             "snapshotHash",
+	"canvas_redo":             "snapshotHash",
+	"storyboard":              "snapshotHash",
+	"generate_media":          "snapshotHash",
+	"generate_media_batch":    "snapshotHash",
+}
+
+// cloudAgentCallWithServerToken 给执行用 clone 补上服务端记下的令牌值。
+// 服务端没有记录时返回语义错误——模型只需知道"先读目标再提交"，不接触令牌字段名。
+func cloudAgentCallWithServerToken(state *cloudAgentRuntime, call cloudAgentCall) (cloudAgentCall, error) {
+	key, needed := cloudAgentServerTokenArgKeys[call.Function.Name]
+	if !needed || state == nil {
+		return call, nil
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil || args == nil {
+		return call, nil // 参数契约错误由预检负责；这里只处理合法参数对象
+	}
+	if _, supplied := args[key]; supplied {
+		return call, nil
+	}
+	value := state.ServerSnapshotHashes[cloudAgentTokenKeyName(key)]
+	if value == "" {
+		return call, &cloudAgentFieldArgumentError{
+			error: &cloudAgentArgumentError{BadAuthRequest(cloudAgentRereadTargetMessage)},
+			Field: "target", Issue: "reread_required",
+		}
+	}
+	args[key] = value
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return call, nil
+	}
+	injected := call
+	injected.Function.Arguments = string(encoded)
+	return injected, nil
+}
 
 // executeCloudAgentToolCall applies one preflighted business tool call. Pi owns
 // the model loop; this function performs the Go-side operation and records its
@@ -38,10 +89,6 @@ func (s *Service) executeCloudAgentToolCallAttempt(run *model.CloudAgentExecutio
 	if cloudAgentDirectorPreviewPending(state, call) {
 		return s.advanceCloudAgentDirectorPreview(run, state, call)
 	}
-	// 同一批内的后续写入要基于本批自己产出的版本，否则第二个写入必然被"画布已变化"拒绝；
-	// 之后再按本步读取基线把仍然匹配的哈希接到当前画布上（跨轮或模型自己换过的哈希不接）。
-	call = cloudAgentRebaseWriteSnapshot(state, call)
-	call = s.cloudAgentRefreshStepSnapshotHash(run, state, call)
 	state.Calls[state.CallIndex] = call
 	if state.Approval != nil && state.Approval.Decision == "" {
 		return nil
@@ -57,6 +104,13 @@ func (s *Service) executeCloudAgentToolCallAttempt(run *model.CloudAgentExecutio
 		}
 		call = normalized
 		state.Calls[state.CallIndex] = call
+	}
+	if cloudAgentWriteCall(call) {
+		execCall, err := cloudAgentCallWithServerToken(state, call)
+		if err != nil {
+			return s.recordCloudAgentToolReceipt(run, state, call, nil, err)
+		}
+		call = execCall // 仅执行用 clone 携带令牌；state.Calls 保持模型原样
 	}
 	return s.dispatchRegisteredAgentTool(run, state, call, allowed)
 }
@@ -75,9 +129,20 @@ func (s *Service) routeCloudAgentToolCall(run *model.CloudAgentExecution, state 
 	return s.executeCloudAgentAdmittedToolCall(run, state, call, allowed)
 }
 
-// routeCloudAgentReadOnlyCall 在只读会话里拒绝写 action；返回 handled=true 表示已经回执。
+// cloudAgentRunReadOnly 统一只读判据：冻结目录优先，缺失时回落到内部 profile 态。
+func cloudAgentRunReadOnly(state *cloudAgentRuntime) bool {
+	if state == nil {
+		return false
+	}
+	if state.Capabilities != nil {
+		return state.Capabilities.ReadOnly
+	}
+	return state.Request.readOnlyProfile
+}
+
+// routeCloudAgentReadOnlyCall 在只读配置里拒绝写 action；返回 handled=true 表示已经回执。
 func (s *Service) routeCloudAgentReadOnlyCall(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool) (error, bool) {
-	// read_only 只放行 director read；写 action 即使绕过了预检 schema 也在执行前拒绝。
+	// 只读配置只放行 director read；写 action 即使绕过了预检 schema 也在执行前拒绝。
 	if allowed && cloudAgentReadOnlyDirectorWrite(state, call) {
 		return s.recordCloudAgentToolReceipt(run, state, call, nil, kernel.Forbidden("只读模式下 director 只允许 action=read")), true
 	}
@@ -139,7 +204,7 @@ func (s *Service) routeCloudAgentApprovalCall(run *model.CloudAgentExecution, st
 }
 
 func cloudAgentReadOnlyCanvasWrite(state *cloudAgentRuntime, call cloudAgentCall) bool {
-	return call.Function.Name == "canvas" && state.Request.PermissionMode == "read_only" && cloudAgentWriteCall(call)
+	return call.Function.Name == "canvas" && cloudAgentRunReadOnly(state) && cloudAgentWriteCall(call)
 }
 
 func cloudAgentCanvasCommandDestructiveCall(call cloudAgentCall) bool {
@@ -161,9 +226,6 @@ func (s *Service) executeCloudAgentAdmittedToolCall(run *model.CloudAgentExecuti
 	if allowed && call.Function.Name == cloudAgentDirectorTool && cloudAgentWriteCall(call) && cloudAgentDirectorPreviewAction(call) {
 		return s.startCloudAgentDirectorPreview(run, state, call)
 	}
-	if allowed && call.Function.Name == "spawn_subagent" {
-		return s.executeCloudAgentSpawnSubagent(run, state, call)
-	}
 	return s.checkpointCloudAgentToolCall(run, state, call, allowed)
 }
 
@@ -182,24 +244,6 @@ func (s *Service) requestCloudAgentPlanApproval(run *model.CloudAgentExecution, 
 		state.Approval = &cloudAgentApproval{ID: approvalID, Call: call, CallHash: cloudAgentApprovalCallHash(call), Preview: preview}
 		current.Status = "waiting_approval"
 		state.event(run.ID, "approval_requested", map[string]any{"approvalId": approvalID, "toolName": call.Function.Name, "arguments": json.RawMessage(call.Function.Arguments), "preview": preview, "text": preview.Description})
-		return cloudAgentSave(current, state)
-	})
-}
-
-// executeCloudAgentSpawnSubagent 在检查点事务外创建子代理，再把回执和 subagent_spawned 事件写入检查点。
-func (s *Service) executeCloudAgentSpawnSubagent(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall) error {
-	result, plan, spawnErr := s.spawnDynamicSubagent(run, state, call)
-	if spawnErr != nil && !cloudAgentToolErrorIsBusiness(spawnErr) {
-		return spawnErr
-	}
-	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {
-		cloudAgentRecordToolResult(current, state, call, result, spawnErr)
-		if spawnErr == nil {
-			// carve 份额必须在回执的同一检查点事务里登记：单独事务会把父
-			// revision +1，让这条回执的 CAS 保存必然冲突（v125 审查阻塞 4）。
-			applySubagentBudgetCarve(state, result["linkId"].(string), *plan)
-			state.event(run.ID, "subagent_spawned", result)
-		}
 		return cloudAgentSave(current, state)
 	})
 }
@@ -233,13 +277,16 @@ type cloudAgentToolOutcome struct {
 	toolErr  error
 	finished bool
 	err      error
+	// canvasPlanState 是门面返回的执行游标，只在成功结算时由 settle 写入 state；
+	// 执行/准备阶段暂存于此，绝不提前落到 cloudAgentRuntime。
+	canvasPlanState *plan.PlanState
 }
 
 func cloudAgentToolFinished(err error) cloudAgentToolOutcome {
 	return cloudAgentToolOutcome{finished: true, err: err}
 }
 
-// checkpointCloudAgentToolCall 在检查点事务里执行其余工具。父子代理之间的消息和完成在两条运行的家族锁内提交。
+// checkpointCloudAgentToolCall 在检查点事务里执行其余工具。
 func (s *Service) checkpointCloudAgentToolCall(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool) error {
 	policy, err := s.RuntimePolicy()
 	if err != nil {
@@ -261,21 +308,8 @@ func (s *Service) checkpointCloudAgentToolCall(run *model.CloudAgentExecution, s
 			if outcome.finished {
 				return outcome.err
 			}
-			return s.settleCloudAgentToolResult(tc, current, outcome.result, outcome.toolErr)
+			return s.settleCloudAgentToolResult(tc, current, outcome)
 		})
-	}
-	if allowed && (call.Function.Name == "send_parent_message" || call.Function.Name == "finish_subagent") && state.Subagent != nil {
-		return s.repo.WithAgentSubagentFamily(run.UserID, state.Subagent.ParentRunID, run.ID, checkpoint)
-	}
-	if allowed && call.Function.Name == "message_subagent" {
-		var target struct {
-			LinkID string `json:"linkId"`
-		}
-		if err := json.Unmarshal([]byte(call.Function.Arguments), &target); err == nil {
-			if link, err := s.repo.AgentSubagentLinkForUser(run.UserID, target.LinkID); err == nil && link.ParentRunID == run.ID {
-				return s.repo.WithAgentSubagentFamily(run.UserID, run.ID, link.ChildRunID, checkpoint)
-			}
-		}
 	}
 	return checkpoint(s.repo)
 }
@@ -316,10 +350,7 @@ func (s *Service) runCloudAgentCheckpointTool(tc *cloudAgentToolCheckpoint, curr
 		_, message := cloudAgentUnadvertisedToolAdmission(tc.state, tc.call.Function.Name)
 		return cloudAgentToolOutcome{toolErr: BadAuthRequest(message)}
 	}
-	if outcome, ok := s.runCloudAgentSubagentTool(tc, current, repo); ok {
-		return outcome
-	}
-	if outcome, ok := runCloudAgentCanvasWriteTool(tc, repo); ok {
+	if outcome, ok := s.runCloudAgentCanvasWriteTool(tc, repo); ok {
 		return outcome
 	}
 	return s.runCloudAgentControlTool(tc, current, repo)
@@ -332,75 +363,18 @@ func cloudAgentSkillReadChannelRejection() error {
 		"read 只读取本轮已授权 Skill 的文本文件，不接受业务内容路径；画布正文用 canvas_read_content，看图用 canvas_inspect_image，短剧分集用 drama_read_episode")}
 }
 
-// runCloudAgentSubagentTool 执行父子代理之间的协作工具；ok 为 false 表示不是这类工具。
-func (s *Service) runCloudAgentSubagentTool(tc *cloudAgentToolCheckpoint, current *model.CloudAgentExecution, repo *repository.Repository) (outcome cloudAgentToolOutcome, ok bool) {
-	run, state, call := tc.run, tc.state, tc.call
-	switch call.Function.Name {
-	case "send_parent_message":
-		result, err := s.deliverParentSubagentMessage(repo, current, state, call)
-		return cloudAgentToolOutcome{result: result, toolErr: err}, true
-	case "finish_subagent":
-		result, err := s.finishDynamicSubagent(repo, current, state, call)
-		if err != nil {
-			return cloudAgentToolOutcome{result: result, toolErr: err}, true
-		}
-		cloudAgentRecordToolResult(current, state, call, result, nil)
-		skipRemainingCloudAgentCalls(run.ID, state)
-		current.Status = "completed"
-		current.CleanupPending = true
-		state.event(run.ID, "subagent_completed", result)
-		return cloudAgentToolFinished(cloudAgentSave(current, state)), true
-	case "message_subagent":
-		result, err := s.sendSubagentInstruction(repo, current, state, call)
-		return cloudAgentToolOutcome{result: result, toolErr: err}, true
-	case "wait_subagents":
-		return cloudAgentWaitSubagents(repo, current, state, call), true
-	case "subagent_status":
-		if state.Subagent != nil {
-			return cloudAgentToolOutcome{toolErr: kernel.Forbidden("子代理不能读取父级子代理状态")}, true
-		}
-		views, err := agentSubagentViews(repo, current.UserID, current.ID)
-		return cloudAgentToolOutcome{result: views, toolErr: err}, true
-	}
-	return cloudAgentToolOutcome{}, false
-}
-
-// cloudAgentWaitSubagents 在仍有子代理未结束时挂起本次调用（只保存检查点），全部结束后返回各子代理的结果。
-func cloudAgentWaitSubagents(repo *repository.Repository, current *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall) cloudAgentToolOutcome {
-	if state.Subagent != nil {
-		return cloudAgentToolOutcome{toolErr: kernel.Forbidden("子代理不能等待或创建下一级子代理")}
-	}
-	views, err := agentSubagentViews(repo, current.UserID, current.ID)
-	if err != nil {
-		return cloudAgentToolFinished(err)
-	}
-	pending := 0
-	for _, view := range views {
-		if !cloudAgentRunTerminal(view.Status) {
-			pending++
-		}
-	}
-	state.ActiveSubagents = pending
-	if pending > 0 {
-		current.RuntimePhase, current.WaitKind, current.WaitID, current.WaitReason = "waiting_tool", "subagents", call.ID, "等待子代理结果"
-		return cloudAgentToolFinished(cloudAgentSave(current, state))
-	}
-	// 子代理消息已按子代理归入 subagents[].messages（含正文）；不再附带原始消息行。
-	result := map[string]any{"pending": false, "subagents": views}
-	current.RuntimePhase, current.WaitKind, current.WaitID, current.WaitReason = "running", "", "", ""
-	return cloudAgentToolOutcome{result: result}
-}
-
 // runCloudAgentCanvasWriteTool 执行写画布的工具，写入和画布事件与检查点同一事务提交；ok 为 false 表示不是这类工具。
-func runCloudAgentCanvasWriteTool(tc *cloudAgentToolCheckpoint, repo *repository.Repository) (outcome cloudAgentToolOutcome, ok bool) {
+// canvas 分支经门面执行多步计划，不再直接调用单命令整批写原子函数。
+func (s *Service) runCloudAgentCanvasWriteTool(tc *cloudAgentToolCheckpoint, repo *repository.Repository) (outcome cloudAgentToolOutcome, ok bool) {
 	run, state, call, policy := tc.run, tc.state, tc.call, tc.policy
 	var result any
 	var toolErr error
+	var canvasPlanState *plan.PlanState
 	switch {
 	case call.Function.Name == "canvas_build_board":
 		result, toolErr = applyCloudAgentBuildBoard(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
 	case call.Function.Name == "canvas_apply_ops":
-		result, toolErr = applyCloudAgentCanvas(repo, run.UserID, state.Request.CanvasID, call, policy, state.Request.StoryboardDisabled, cloudAgentCanvasEventRecorder(run.ID, state))
+		result, toolErr = applyCloudAgentCanvasWithLedger(repo, run.UserID, state.Request.CanvasID, call, policy, state.Request.StoryboardDisabled, state.CanvasRead, cloudAgentCanvasEventRecorder(run.ID, state))
 	case call.Function.Name == "canvas_bind_asset":
 		result, toolErr = applyCloudAgentAssetBinding(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state), state.Context != nil)
 	case call.Function.Name == "canvas_undo", call.Function.Name == "canvas_redo":
@@ -412,8 +386,6 @@ func runCloudAgentCanvasWriteTool(tc *cloudAgentToolCheckpoint, repo *repository
 			// 写入与 director_open 同一事务提交：前端收到事件时场景已落库。
 			state.event(run.ID, "director_open", cloudAgentDirectorOpenPayload(state.Request.CanvasID, plan.NodeID, plan.SceneID, plan.ShotID, plan.Args.Action, ""))
 		}
-	case call.Function.Name == "canvas_arrange_nodes":
-		result, toolErr = applyCloudAgentArrangeNodes(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
 	case call.Function.Name == "canvas_edit_batch_table":
 		result, toolErr = applyCloudAgentBatchTableMutation(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
 	case call.Function.Name == "canvas_create_character":
@@ -421,11 +393,20 @@ func runCloudAgentCanvasWriteTool(tc *cloudAgentToolCheckpoint, repo *repository
 	case call.Function.Name == "shortplay_asset":
 		result, toolErr = applyCloudAgentShortplayAsset(repo, run.UserID, state.Request.CanvasID, call, policy)
 	case call.Function.Name == "canvas":
-		result, toolErr = applyCloudAgentCanvasCommand(repo, run.UserID, state.Request.CanvasID, call, policy, cloudAgentCanvasEventRecorder(run.ID, state))
+		// 主 dispatch 收口到门面：由编排器按 Connector / Pipeline 逐步调 4AI 原子函数。
+		// 审批、租约、CallHash、checkpoint 仍由上层闸门负责，这里只是执行出口。
+		facadeService := s.canvasCommandFacadeFor(run, state, call, repo, policy, cloudAgentCanvasEventRecorder(run.ID, state))
+		runtime := canvasCommandRuntimeFor(run.UserID, state)
+		receipt, nextState, execErr := facadeService.Execute(context.Background(), runtime, toFacadeCall(call), state.CanvasPlanState)
+		result, toolErr = receipt, execErr
+		if execErr == nil {
+			// 只暂存，不写 state：游标必须等检查点成功结算后才推进。
+			canvasPlanState = nextState
+		}
 	default:
 		return cloudAgentToolOutcome{}, false
 	}
-	return cloudAgentToolOutcome{result: result, toolErr: toolErr}, true
+	return cloudAgentToolOutcome{result: result, toolErr: toolErr, canvasPlanState: canvasPlanState}, true
 }
 
 // runCloudAgentControlTool 执行其余工具：后台生成提交、工具类别切换、识图回执、显式收尾、事务外已完成的读取，
@@ -487,8 +468,9 @@ func (s *Service) settleCloudAgentImageInspection(tc *cloudAgentToolCheckpoint, 
 }
 
 // settleCloudAgentToolResult 记录观测事件和工具回执，并处理读循环终止、计划更新、向用户提问和显式收尾。
-func (s *Service) settleCloudAgentToolResult(tc *cloudAgentToolCheckpoint, current *model.CloudAgentExecution, result any, toolErr error) error {
+func (s *Service) settleCloudAgentToolResult(tc *cloudAgentToolCheckpoint, current *model.CloudAgentExecution, outcome cloudAgentToolOutcome) error {
 	run, state, call := tc.run, tc.state, tc.call
+	result, toolErr := outcome.result, outcome.toolErr
 	toolStatus := observability.StatusCompleted
 	toolReason := ""
 	if toolErr != nil {
@@ -512,10 +494,7 @@ func (s *Service) settleCloudAgentToolResult(tc *cloudAgentToolCheckpoint, curre
 			"text": current.FailureMessage, "reason": reason,
 			"toolName": call.Function.Name, "readCount": readLoopErr.Count,
 		})
-		return cloudAgentSave(current, state)
-	}
-	if toolErr == nil {
-		state.recordCanvasBatchHash(result, call.Function.Name)
+		return saveCloudAgentToolCheckpoint(current, state, outcome)
 	}
 	if call.Function.Name == "plan_update" && toolErr == nil {
 		state.event(run.ID, "plan_updated", map[string]any{"items": state.Plan, "pendingTitles": cloudAgentPendingPlanItems(state.Plan)})
@@ -526,7 +505,7 @@ func (s *Service) settleCloudAgentToolResult(tc *cloudAgentToolCheckpoint, curre
 		cloudAgentRecordToolResult(current, state, call, result, nil)
 		skipRemainingCloudAgentCalls(run.ID, state)
 		current.Status = "completed"
-		return cloudAgentSave(current, state)
+		return saveCloudAgentToolCheckpoint(current, state, outcome)
 	}
 	if call.Function.Name == "finish_run" && toolErr == nil {
 		if handled, err := s.settleCloudAgentFinishRun(tc, current, result); handled {
@@ -543,6 +522,16 @@ func (s *Service) settleCloudAgentToolResult(tc *cloudAgentToolCheckpoint, curre
 		return toolErr
 	}
 	cloudAgentRecordToolResult(current, state, call, result, toolErr)
+	return saveCloudAgentToolCheckpoint(current, state, outcome)
+}
+
+// saveCloudAgentToolCheckpoint 是检查点事务里唯一的成功保存出口：只有工具无错、
+// 结算走到保存这一步，才把门面游标写进 state（cloudAgentSave 会序列化 state）。
+// 失败/回滚路径不经过这里，因此不会推进游标，也不会碰 state.Calls。
+func saveCloudAgentToolCheckpoint(current *model.CloudAgentExecution, state *cloudAgentRuntime, outcome cloudAgentToolOutcome) error {
+	if outcome.toolErr == nil && outcome.canvasPlanState != nil {
+		state.CanvasPlanState = outcome.canvasPlanState
+	}
 	return cloudAgentSave(current, state)
 }
 

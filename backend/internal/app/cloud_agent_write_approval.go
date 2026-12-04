@@ -39,7 +39,14 @@ func (s *Service) requestCloudAgentWriteApproval(run *model.CloudAgentExecution,
 	s.storageMu.Lock()
 	defer s.storageMu.Unlock()
 	return s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, repo *repository.Repository) error {
-		return checkpointCloudAgentWriteApproval(current, repo, run, state, call, policy, media)
+		if err := checkpointCloudAgentWriteApproval(current, repo, run, state, call, policy, media); err != nil {
+			return err
+		}
+		if call.Function.Name == "canvas" {
+			// A2：4AI 审批闸门照常挂起后，追加逐 op 出卡与「先落画布」准备期认领。
+			return s.prepareCanvasOpApproval(run, current, state, call, policy, repo)
+		}
+		return nil
 	})
 }
 
@@ -171,7 +178,7 @@ func checkpointCloudAgentWriteApproval(current *model.CloudAgentExecution, repo 
 			return err
 		}
 	} else if call.Function.Name == "canvas" {
-		resolved, canvasPreview, canvasErr := resolveCloudAgentCanvasCommandApproval(repo, run.UserID, state.Request.CanvasID, call)
+		resolved, canvasPreview, canvasErr := resolveCloudAgentCanvasCommandApproval(repo, run.UserID, state.Request.CanvasID, call, state.CanvasRead)
 		if canvasErr != nil {
 			return failCloudAgentApprovalPreview(current, run, state, call, canvasErr)
 		}
@@ -229,12 +236,6 @@ func cloudAgentWriteApprovalPreview(repo *repository.Repository, run *model.Clou
 		return characterPlan.Preview, nil
 	case "director":
 		return cloudAgentDirectorApproval(repo, run.UserID, canvasID, run.ID, call)
-	case "canvas_arrange_nodes":
-		arrangePlan, err := prepareCloudAgentArrangeNodes(repo, run.UserID, canvasID, call)
-		if err != nil {
-			return cloudAgentApprovalPreview{}, err
-		}
-		return arrangePlan.Preview, nil
 	case "shortplay_asset":
 		assetPlan, err := prepareCloudAgentShortplayAsset(repo, run.UserID, canvasID, call)
 		if err != nil {
@@ -242,13 +243,13 @@ func cloudAgentWriteApprovalPreview(repo *repository.Repository, run *model.Clou
 		}
 		return assetPlan.Preview, nil
 	case "canvas":
-		plan, err := prepareCloudAgentCanvasCommandPlan(repo, run.UserID, canvasID, call)
+		plan, err := prepareCloudAgentCanvasCommandPlan(repo, run.UserID, canvasID, call, state.CanvasRead)
 		if err != nil {
 			return cloudAgentApprovalPreview{}, err
 		}
 		return plan.Preview, nil
 	}
-	canvasPlan, err := prepareCloudAgentCanvasMutation(repo, run.UserID, canvasID, call, state.Request.StoryboardDisabled)
+	canvasPlan, err := prepareCloudAgentCanvasMutation(repo, run.UserID, canvasID, call, state.Request.StoryboardDisabled, state.CanvasRead)
 	if err != nil {
 		return cloudAgentApprovalPreview{}, err
 	}

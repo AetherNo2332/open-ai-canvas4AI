@@ -18,7 +18,7 @@ const cloudAgentCapabilitySetVersion = capability.SetVersion
 var canvasCapabilityRegistry = capability.BuiltinRegistry()
 
 func cloudAgentNodeCapabilityForType(nodeType string) (cloudAgentNodeCapability, bool) {
-	return canvasCapabilityRegistry.Resolve(nodeType)
+	return canvasCapabilityRegistry.AgentResolve(nodeType)
 }
 
 // cloudAgentNodeCapabilityForNode 按画布节点本身解析能力：角色卡等 workflowKind 变体
@@ -26,10 +26,10 @@ func cloudAgentNodeCapabilityForType(nodeType string) (cloudAgentNodeCapability,
 // 只有 add_node 这类按类型名创建的入口才使用 cloudAgentNodeCapabilityForType。
 func cloudAgentNodeCapabilityForNode(node map[string]any) (cloudAgentNodeCapability, bool) {
 	meta, _ := node["metadata"].(map[string]any)
-	return canvasCapabilityRegistry.ResolveNode(stringValue(node["type"]), stringValue(meta["workflowKind"]))
+	return canvasCapabilityRegistry.AgentResolveNode(stringValue(node["type"]), stringValue(meta["workflowKind"]))
 }
 
-func cloudAgentNodeTypeNames() []string { return canvasCapabilityRegistry.Types() }
+func cloudAgentNodeTypeNames() []string { return canvasCapabilityRegistry.AgentTypes() }
 
 func cloudAgentEditableNodeProjection(node map[string]any, descriptor cloudAgentNodeCapability, textLimit int) map[string]any {
 	values, truncated := descriptor.EditableValues(node, textLimit)

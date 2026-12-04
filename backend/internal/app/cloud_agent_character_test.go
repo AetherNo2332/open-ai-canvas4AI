@@ -227,8 +227,9 @@ func TestCloudAgentCharacterCardIsRegisteredCapability(t *testing.T) {
 	if err := descriptor.ValidatePatch(map[string]any{"content": "改写设定"}); err == nil {
 		t.Fatal("character card accepted content patch")
 	}
-	if err := descriptor.ValidatePatch(map[string]any{"x": 10.0, "y": 20.0}); err != nil {
-		t.Fatalf("character card cannot move: %v", err)
+	// 坐标是展示信息，已整体退出 Agent 写面；角色卡的落位由服务端/用户负责。
+	if err := descriptor.ValidatePatch(map[string]any{"x": 10.0, "y": 20.0}); err == nil {
+		t.Fatal("character card accepted coordinate patch from Agent surface")
 	}
 
 	guide := cloudAgentCapabilityGuide()
