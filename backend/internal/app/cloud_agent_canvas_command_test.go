@@ -48,9 +48,10 @@ func canvasCommandFixture(t *testing.T) (*Service, *gorm.DB) {
 	return s, db
 }
 
-func canvasCommandCall(t *testing.T, command, snapshotHash string) cloudAgentCall {
+func canvasCommandCall(t *testing.T, command, _ string) cloudAgentCall {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"command": command, "snapshotHash": snapshotHash})
+	// 令牌退役：canvas 工具参数只接受 command，新鲜度由读账本判定。
+	raw, err := json.Marshal(map[string]any{"command": command})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,19 +102,19 @@ func TestCanvasCommandReadsSubmapPaths(t *testing.T) {
 			t.Fatalf("ls 子画布缺少 %s：%s", want, children)
 		}
 	}
-	prompt, err := canvasCommandCat(fs, []string{"./submap-1/image-1/prompt.txt"}, false)
-	if err != nil || prompt != "一只猫" {
-		t.Fatalf("prompt.txt 必须读到 composerContent：%q err=%v", prompt, err)
+	// image 的 metadata.composerContent 是提示词历史副本，已随 Agent 暴露面退役。
+	if _, err := canvasCommandCat(fs, []string{"./submap-1/image-1/prompt.txt"}, false); err == nil {
+		t.Fatal("image 的 prompt.txt 不应再暴露 composerContent")
 	}
 	content, err := canvasCommandCat(fs, []string{"./submap-1/text-1/content.txt"}, true)
 	if err != nil || !strings.Contains(content, "窗边的猫") {
 		t.Fatalf("content.txt 读取失败：%q err=%v", content, err)
 	}
-	found, err := canvasCommandFind(fs, []string{"./**/prompt.txt"})
+	found, err := canvasCommandFind(fs, []string{"./**/content.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(found, "./submap-1/image-1/prompt.txt") || strings.Contains(found, "submap-1__image-1") {
+	if !strings.Contains(found, "./submap-1/text-1/content.txt") || strings.Contains(found, "submap-1__text-1") {
 		t.Fatalf("find 必须使用局部路径：%s", found)
 	}
 	if _, err := canvasCommandCat(fs, []string{"./submap-1/missing-1/content.txt"}, false); err == nil {
@@ -183,11 +184,20 @@ func TestCanvasCommandEditLockAndStaleSnapshot(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "已锁定") {
 		t.Fatalf("锁定节点必须拒绝写入：v=%v", err)
 	}
-	stale := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt 过期", "stale-hash")
-	_, err = prepareCloudAgentCanvasCommandPlan(s.repo, "user", "agent-canvas", stale)
+	// 令牌退役：陈旧判据改由服务端读账本 Revision 对账，不再比对模型携带的快照令牌。
+	stale := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt 过期", "")
+	current, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	staleLedger := &cloudAgentCanvasReadLedger{Version: cloudAgentReadFreshnessVersion, Revision: current.Revision + 1}
+	_, err = prepareCloudAgentCanvasCommandPlan(s.repo, "user", "agent-canvas", stale, staleLedger)
 	var fieldErr *cloudAgentFieldArgumentError
 	if !errors.As(err, &fieldErr) || fieldErr.Issue != "stale_snapshot" {
-		t.Fatalf("过期快照必须返回 stale_snapshot：%v", err)
+		t.Fatalf("账本 Revision 不匹配必须返回 stale_snapshot：%v", err)
+	}
+	if !strings.Contains(err.Error(), "画布在你读取之后发生了变化") {
+		t.Fatalf("陈旧读取必须给出重读提示：%v", err)
 	}
 }
 
@@ -252,13 +262,14 @@ func TestCanvasCommandDupChildKeepsScope(t *testing.T) {
 // 且 B 保持用户版本。随后锁定 A 必须拒绝，重放同一调用不得二次写入。
 func TestCanvasCommandCrossEndEditKeepsUserShot(t *testing.T) {
 	s, _ := canvasCommandFixture(t)
-	_, hash := canvasCommandReload(t, s)
-	agentCall := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt Agent 改镜头A", hash)
-
+	// 令牌退役：记下 Agent 读取时的 revision，用旧 revision 账本模拟"Agent 依据的是旧快照"。
 	canvas, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
 	if err != nil {
 		t.Fatal(err)
 	}
+	agentLedger := &cloudAgentCanvasReadLedger{Version: cloudAgentReadFreshnessVersion, Revision: canvas.Revision}
+	agentCall := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt Agent 改镜头A", "")
+
 	userDoc, err := creationDocument(canvas.PayloadJSON)
 	if err != nil {
 		t.Fatal(err)
@@ -281,10 +292,10 @@ func TestCanvasCommandCrossEndEditKeepsUserShot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyCloudAgentCanvasCommand(s.repo, "user", "agent-canvas", agentCall, policy); err == nil {
-		t.Fatal("用户已改镜头 B 后，Agent 旧快照必须冲突")
+	if _, err := applyCloudAgentCanvasCommandWithLedger(s.repo, "user", "agent-canvas", agentCall, policy, agentLedger); err == nil {
+		t.Fatal("用户已改镜头 B 后，Agent 旧账本必须冲突")
 	}
-	freshDoc, freshHash := canvasCommandReload(t, s)
+	freshDoc, _ := canvasCommandReload(t, s)
 	if got := stringValue(cloudAgentNodeMetadata(canvasCommandTestNode(freshDoc, "submap-1__text-2"))["content"]); got != "用户改镜头B" {
 		t.Fatalf("冲突失败不得覆盖用户修改：%q", got)
 	}
@@ -292,8 +303,14 @@ func TestCanvasCommandCrossEndEditKeepsUserShot(t *testing.T) {
 		t.Fatalf("冲突失败不得写入镜头 A：%q", got)
 	}
 
-	retry := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt Agent 改镜头A", freshHash)
-	if _, err := applyCloudAgentCanvasCommand(s.repo, "user", "agent-canvas", retry, policy); err != nil {
+	// 重读后建立新账本：Revision 与当前画布一致，才允许写入。
+	canvas, err = s.repo.CanvasProjectForUser("user", "agent-canvas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshLedger := &cloudAgentCanvasReadLedger{Version: cloudAgentReadFreshnessVersion, Revision: canvas.Revision}
+	retry := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt Agent 改镜头A", "")
+	if _, err := applyCloudAgentCanvasCommandWithLedger(s.repo, "user", "agent-canvas", retry, policy, freshLedger); err != nil {
 		t.Fatal(err)
 	}
 	finalDoc, finalHash := canvasCommandReload(t, s)
@@ -303,8 +320,9 @@ func TestCanvasCommandCrossEndEditKeepsUserShot(t *testing.T) {
 	if got := stringValue(cloudAgentNodeMetadata(canvasCommandTestNode(finalDoc, "submap-1__text-2"))["content"]); got != "用户改镜头B" {
 		t.Fatalf("Agent 写入不得覆盖镜头 B：%q", got)
 	}
-	if _, err := applyCloudAgentCanvasCommand(s.repo, "user", "agent-canvas", retry, policy); err == nil {
-		t.Fatal("同一调用重放必须按过期快照拒绝")
+	// 重放沿用同一份账本：画布 revision 已推进，账本失效，不得二次写入。
+	if _, err := applyCloudAgentCanvasCommandWithLedger(s.repo, "user", "agent-canvas", retry, policy, freshLedger); err == nil {
+		t.Fatal("同一账本重放必须按陈旧读取拒绝")
 	}
 	replayedDoc, replayedHash := canvasCommandReload(t, s)
 	if replayedHash != finalHash {
@@ -331,8 +349,7 @@ func TestCanvasCommandCrossEndEditKeepsUserShot(t *testing.T) {
 	if err := s.repo.UpsertCanvasProject(canvas); err != nil {
 		t.Fatal(err)
 	}
-	_, lockedHash := canvasCommandReload(t, s)
-	locked := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt 锁定后写入", lockedHash)
+	locked := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt 锁定后写入", "")
 	if _, err := prepareCloudAgentCanvasCommandPlan(s.repo, "user", "agent-canvas", locked); err == nil || !strings.Contains(err.Error(), "已锁定") {
 		t.Fatalf("锁定镜头必须拒绝 Agent 写入：%v", err)
 	}
@@ -340,50 +357,59 @@ func TestCanvasCommandCrossEndEditKeepsUserShot(t *testing.T) {
 
 func TestCanvasCommandApprovalReplayAndReadOnlyRejection(t *testing.T) {
 	s, _ := canvasCommandFixture(t)
-	_, hash := canvasCommandReload(t, s)
+	// 令牌退役：审批不再固化版本参数；预览、批准、重放共用同一命令与同一份服务端账本判据。
+	canvas, err := s.repo.CanvasProjectForUser("user", "agent-canvas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	approvalLedger := &cloudAgentCanvasReadLedger{Version: cloudAgentReadFreshnessVersion, Revision: canvas.Revision}
 	edit := canvasCommandCall(t, "edit ./submap-1/text-1/content.txt 审批写入", "")
 	if !cloudAgentWriteCall(edit) || cloudAgentReadCall(edit) {
 		t.Fatal("字段写必须按写调用处理")
 	}
-	read := canvasCommandCall(t, "cat ./submap-1/text-1/content.txt", hash)
+	read := canvasCommandCall(t, "cat ./submap-1/text-1/content.txt", "")
 	if cloudAgentWriteCall(read) || !cloudAgentReadCall(read) {
 		t.Fatal("cat 必须按只读调用处理")
 	}
-	remove := canvasCommandCall(t, "rm ./submap-1__text-1", hash)
+	remove := canvasCommandCall(t, "rm ./submap-1__text-1", "")
 	if !cloudAgentCanvasCommandDestructive(remove) {
 		t.Fatal("rm 必须标记为破坏性")
 	}
 	if cloudAgentCanvasCommandDestructive(edit) {
 		t.Fatal("edit 不是破坏性命令")
 	}
-	resolved, preview, err := resolveCloudAgentCanvasCommandApproval(s.repo, "user", "agent-canvas", edit)
+	resolved, preview, err := resolveCloudAgentCanvasCommandApproval(s.repo, "user", "agent-canvas", edit, approvalLedger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(resolved.Function.Arguments, hash) || len(preview.Items) != 1 {
-		t.Fatalf("审批必须固化快照并给出明细：args=%s preview=%+v", resolved.Function.Arguments, preview)
+	// 审批不得把任何版本参数固化进 call：resolved 与原 call 完全一致，明细来自预览。
+	if !reflect.DeepEqual(resolved, edit) || len(preview.Items) != 1 {
+		t.Fatalf("审批必须返回原调用并给出明细：args=%s preview=%+v", resolved.Function.Arguments, preview)
 	}
-	if first, second := cloudAgentApprovalCallHash(resolved), cloudAgentApprovalCallHash(edit); first == second {
-		t.Fatal("固化快照后的调用哈希必须变化")
+	if preview.Items[0].Operation != "edit" {
+		t.Fatalf("预览明细必须说明要写的字段：%+v", preview.Items[0])
+	}
+	if first, second := cloudAgentApprovalCallHash(resolved), cloudAgentApprovalCallHash(edit); first != second {
+		t.Fatal("审批不得固化版本参数：调用哈希不应变化")
 	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyCloudAgentCanvasCommand(s.repo, "user", "agent-canvas", resolved, policy); err != nil {
+	if _, err := applyCloudAgentCanvasCommandWithLedger(s.repo, "user", "agent-canvas", resolved, policy, approvalLedger); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyCloudAgentCanvasCommand(s.repo, "user", "agent-canvas", resolved, policy); err == nil {
-		t.Fatal("同一固化快照重放必须被过期快照拒绝")
+	if _, err := applyCloudAgentCanvasCommandWithLedger(s.repo, "user", "agent-canvas", resolved, policy, approvalLedger); err == nil {
+		t.Fatal("同一账本重放必须按陈旧读取拒绝")
 	}
-	state := &cloudAgentRuntime{Request: CloudAgentRequest{CanvasID: "agent-canvas", PermissionMode: "read_only"}}
+	state := &cloudAgentRuntime{Request: CloudAgentRequest{CanvasID: "agent-canvas", PermissionMode: "request_approval"}}
 	if _, err := canvasCommandHandleRead(s.repo, "user", state, edit); err == nil {
 		t.Fatal("只读命令通道必须拒绝写命令")
 	}
 }
 
 func TestCanvasCommandExposedByToolPolicy(t *testing.T) {
-	readOnly := agentSchemasByName(compileCloudAgentTools(CloudAgentRequest{PermissionMode: "read_only", ContextScope: []string{"canvas"}}))
+	readOnly := agentSchemasByName(compileCloudAgentTools(CloudAgentRequest{PermissionMode: "request_approval", readOnlyProfile: true, ContextScope: []string{"canvas"}}))
 	auto := agentSchemasByName(compileCloudAgentTools(CloudAgentRequest{PermissionMode: "auto", ContextScope: []string{"canvas"}}))
 	if readOnly["canvas"] == nil || auto["canvas"] == nil {
 		t.Fatal("canvas 工具必须在只读与写入模式都披露")
@@ -406,7 +432,7 @@ func TestCanvasCommandPresetReadCannotDeleteUserTemplate(t *testing.T) {
 	if err := s.repo.CreateUserSubmapPreset(preset); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"read_only", "auto"} {
+	for _, mode := range []string{"request_approval", "auto"} {
 		state := &cloudAgentRuntime{Request: CloudAgentRequest{CanvasID: "agent-canvas", PermissionMode: mode}}
 		call := canvasCommandCall(t, "preset delete "+preset.ID, "")
 		if _, err := canvasCommandHandleRead(s.repo, "user", state, call); err == nil {
@@ -454,6 +480,36 @@ func TestCanvasCommandRollsBackWhenRecorderFails(t *testing.T) {
 	}
 	if after := canvasPayloadJSON(t, s); after != before {
 		t.Fatal("事务回滚后画布不得保留部分写入")
+	}
+}
+
+// 三命令已彻底退役：不在命令名册/help/分类里，调用它们落通用 unknown_command，
+// 不再出现「未接入 4AI 命令面 / 需要媒体桥」这类 unsupported 文案。
+func TestCanvasCommandsRetiredFromCommandSurface(t *testing.T) {
+	for _, name := range []string{"apply-template", "split", "batch"} {
+		t.Run(name, func(t *testing.T) {
+			if _, ok := canvasCommandSpecFor(name); ok {
+				t.Fatalf("%q 不应在命令名册", name)
+			}
+			for _, listed := range canvasCommandNames(false) {
+				if listed == name {
+					t.Fatalf("%q 不应出现在 canvasCommandNames", name)
+				}
+			}
+			if strings.Contains(canvasCommandHelp(), name) {
+				t.Fatalf("%q 不应出现在 canvas help", name)
+			}
+			_, err := canvasCommandCompile(name + " x")
+			var fieldErr *cloudAgentFieldArgumentError
+			if !errors.As(err, &fieldErr) || fieldErr.Issue != "unknown_command" {
+				t.Fatalf("%q 必须被编译层按 unknown_command 拒绝，got %v", name, err)
+			}
+			for _, retired := range []string{"未接入", "需要媒体", "需要桥", "unsupported"} {
+				if strings.Contains(err.Error(), retired) {
+					t.Fatalf("%q 退役后不得出现旧文案 %q：%v", name, retired, err)
+				}
+			}
+		})
 	}
 }
 

@@ -33,7 +33,8 @@ func cloudAgentToolResult(runID string, state *cloudAgentRuntime, call cloudAgen
 		return false
 	}
 	exhausted := cloudAgentTrackToolRepair(runID, state, call, result, err, payload)
-	raw, _ := json.Marshal(cloudAgentModelToolResult(call.Function.Name, result))
+	// 单一投影出口：canonical tool message 与 CLI 终端都经 cloudAgentReceiptForAgent。
+	raw, _ := json.Marshal(cloudAgentReceiptForAgentWithState(state, call.Function.Name, result, err))
 	payload["result"] = result
 	state.event(runID, kind, payload)
 	state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": string(raw)})
@@ -199,7 +200,7 @@ func cloudAgentRecordImageInspectionResult(runID string, state *cloudAgentRuntim
 	// 看图成功（含按修正后的格式保存摘要）同样结束这个工具的纠错组并恢复完整工具集，
 	// 否则修好一张图后，另一张图的新错误会接着旧次数熔断。
 	cloudAgentTrackToolRepair(runID, state, call, inspection, nil, payload)
-	receipt, _ := json.Marshal(inspection.Receipt)
+	receipt, _ := json.Marshal(cloudAgentReceiptForAgentWithState(state, call.Function.Name, inspection.Receipt, nil))
 	payload["result"] = inspection.Receipt
 	state.event(runID, kind, payload)
 	// tool 角色只接受字符串内容（四种上游图式都是纯文本），因此工具回执照常入历史，

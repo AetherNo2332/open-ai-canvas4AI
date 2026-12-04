@@ -35,21 +35,22 @@ const server = http.createServer(async (req,res) => {
     if(blocked)await new Promise((resolve)=>{waiting.add(resolve);res.once("close",()=>{waiting.delete(resolve);resolve();});});
     if(disconnected)return;
     const names = new Map();
-    let snapshotHash;
+    let readCanvas = false;
     let applied = false;
     for (const message of payload.messages ?? []) {
       for (const call of message.tool_calls ?? []) names.set(call.id,call.function?.name);
       if (message.role === "tool") {
         const name=names.get(message.tool_call_id);
         if(name === "canvas_apply_ops") applied=true;
+        // 新鲜度由服务端读账本判定：只看是否成功读取，不从回执提取版本字段。
         if(name === "canvas_get_state") {
           const text=typeof message.content === "string" ? message.content : message.content?.map(part=>part.text??"").join("");
-          try {snapshotHash=JSON.parse(text).snapshotHash;} catch {}
+          try { readCanvas = !JSON.parse(text).error; } catch { readCanvas = true; }
         }
       }
     }
-    const functionName=mode === "tool" && !applied ? (snapshotHash ? "canvas_apply_ops" : "canvas_get_state") : undefined;
-    const args=functionName === "canvas_apply_ops" ? {snapshotHash,ops:[{type:"add_node",id:`stub_node_${requests.length}`,nodeType:"text",title:"隔离验收节点",content:"test",x:0,y:0}]} : {};
+    const functionName=mode === "tool" && !applied ? (readCanvas ? "canvas_apply_ops" : "canvas_get_state") : undefined;
+    const args=functionName === "canvas_apply_ops" ? {ops:[{type:"add_node",id:`stub_node_${requests.length}`,nodeType:"text",title:"隔离验收节点",content:"test",x:0,y:0}]} : {};
     const content=functionName ? null : "隔离验收回复：任务已完成。";
     const toolCalls=functionName ? [{id:`call_${requests.length}`,type:"function",function:{name:functionName,arguments:JSON.stringify(args)}}] : undefined;
     json(res,200,{id:`stub_${requests.length}`,object:"chat.completion",created:Math.floor(Date.now()/1000),model:payload.model,

@@ -73,6 +73,11 @@ func (s *Service) UndoCloudAgentRun(userID, runID, reason string) (*CloudAgentUn
 		if err != nil {
 			return err
 		}
+		// 撤销锚点是画布版本号而不是内容哈希：这一版文档必须确实就是本轮最后一条
+		// mutation 写入的那一版。版本号对不上说明画布之后又被改过，整笔撤销拒绝。
+		if last := chain[len(chain)-1]; canvas.Revision != last.AfterRevision {
+			return kernel.AgentUndoConflict("画布在这条 Agent 变更之后又被修改过，未执行撤销", nil)
+		}
 		next, restored, err := cloudAgentUndoDocument(chain, live)
 		if err != nil {
 			return err
@@ -113,7 +118,7 @@ func (s *Service) UndoCloudAgentRun(userID, runID, reason string) (*CloudAgentUn
 }
 
 // cloudAgentUndoMutationChain 读取本次运行的画布修改链，并拒绝提交过生成任务或
-// 快照不完整的链。
+// 撤销锚点（before/after revision + before 原文）不完整的链。
 func cloudAgentUndoMutationChain(repo *repository.Repository, userID, runID, canvasID string) ([]model.CloudAgentCanvasMutation, error) {
 	chain, err := repo.CloudAgentCanvasMutationChain(userID, runID, canvasID)
 	if err != nil {
@@ -126,8 +131,8 @@ func cloudAgentUndoMutationChain(repo *repository.Repository, userID, runID, can
 		if mutation.HasSubmittedTask {
 			return nil, BadAuthRequest("本次运行已提交生成任务，不能撤销；任务不会取消或退款")
 		}
-		if mutation.Status != "applied" || mutation.BeforeJSON == "" || mutation.AfterJSON == "" {
-			return nil, BadAuthRequest("本次运行有画布修改未保留完整快照，无法撤销")
+		if mutation.Status != "applied" || mutation.BeforeJSON == "" || mutation.BeforeRevision <= 0 || mutation.AfterRevision <= mutation.BeforeRevision {
+			return nil, BadAuthRequest("本次运行有画布修改未保留完整撤销锚点，无法撤销")
 		}
 	}
 	return chain, nil
@@ -190,12 +195,12 @@ func cloudAgentRunFinished(status string) bool {
 // cloudAgentUndoDocument folds the run's mutations into, per entity, the value
 // before the run first touched it and the value it last left behind, then
 // restores the former wherever the live canvas still holds the latter.
-// Comparison uses the Agent-visible content (the snapshotHash projection), so
-// browser bookkeeping such as node timestamps or measured heights is not a
-// conflict. Mutation rows do not record a revision, and those bookkeeping
-// saves also bump entity versions, so versions alone cannot decide authorship.
+// The "after" side is the live document itself: the caller has already asserted
+// canvas.Revision == the last mutation's AfterRevision, so the live document is
+// exactly what this run wrote. Content comparison below is only entity-level
+// diffing (ignoring browser bookkeeping), not a version-token check.
 func cloudAgentUndoDocument(chain []model.CloudAgentCanvasMutation, live map[string]any) (map[string]any, []string, error) {
-	entries, order, baseOrder, finalOrder, err := cloudAgentUndoEntriesFromChain(chain)
+	entries, order, baseOrder, finalOrder, err := cloudAgentUndoEntriesFromChain(chain, live)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -226,30 +231,21 @@ func cloudAgentUndoDocument(chain []model.CloudAgentCanvasMutation, live map[str
 }
 
 // cloudAgentUndoEntriesFromChain folds the run's mutations into one entry per
-// entity (its state before the run and after it), marking entities another
-// writer touched between the run's own mutations as interleaved.
-func cloudAgentUndoEntriesFromChain(chain []model.CloudAgentCanvasMutation) (map[string]*cloudAgentUndoEntry, []string, map[string][]string, map[string][]string, error) {
-	entries := map[string]*cloudAgentUndoEntry{}
-	order := []string{}
-	var baseOrder, finalOrder map[string][]string
-	for index, mutation := range chain {
-		before, err := creationDocument(mutation.BeforeJSON)
-		if err != nil {
-			return nil, nil, nil, nil, BadAuthRequest("本次运行的撤销快照无效")
-		}
-		after, err := creationDocument(mutation.AfterJSON)
-		if err != nil {
-			return nil, nil, nil, nil, BadAuthRequest("本次运行的撤销快照无效")
-		}
-		if index == 0 {
-			baseOrder = cloudAgentUndoOrders(before)
-		}
-		if index == len(chain)-1 {
-			finalOrder = cloudAgentUndoOrders(after)
-		}
-		order = cloudAgentUndoFoldMutation(entries, order, cloudAgentUndoEntities(before), cloudAgentUndoEntities(after))
+// entity: the value before the run first touched it (first mutation's
+// BeforeJSON) and the value it last left behind (the live document, already
+// revision-asserted by the caller). Mutation rows no longer carry an after
+// snapshot field, and the revision anchor makes interleaving detection unnecessary.
+func cloudAgentUndoEntriesFromChain(chain []model.CloudAgentCanvasMutation, live map[string]any) (map[string]*cloudAgentUndoEntry, []string, map[string][]string, map[string][]string, error) {
+	if len(chain) == 0 {
+		return nil, nil, nil, nil, NotFound("本次运行没有可撤销的画布修改")
 	}
-	return entries, order, baseOrder, finalOrder, nil
+	before, err := creationDocument(chain[0].BeforeJSON)
+	if err != nil {
+		return nil, nil, nil, nil, BadAuthRequest("本次运行的撤销快照无效")
+	}
+	entries := map[string]*cloudAgentUndoEntry{}
+	order := cloudAgentUndoFoldMutation(entries, []string{}, cloudAgentUndoEntities(before), cloudAgentUndoEntities(live))
+	return entries, order, cloudAgentUndoOrders(before), cloudAgentUndoOrders(live), nil
 }
 
 func cloudAgentUndoFoldMutation(entries map[string]*cloudAgentUndoEntry, order []string, beforeEntities, afterEntities map[string]cloudAgentUndoValue) []string {

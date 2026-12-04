@@ -37,20 +37,15 @@ func cloudAgentFieldError(field, issue, message string) error {
 // supplied by a model are never used as diagnostics.
 func decodeCloudAgentCanvasArgs(raw string) (agentCanvasArgs, error) {
 	var envelope struct {
-		SnapshotHash string            `json:"snapshotHash"`
-		Ops          []json.RawMessage `json:"ops"`
+		Ops []json.RawMessage `json:"ops"`
 	}
 	args := agentCanvasArgs{}
 	if err := decodeCloudAgentJSONObject(raw, &envelope); err != nil {
 		return args, cloudAgentJSONArgumentError(err)
 	}
-	if envelope.SnapshotHash == "" {
-		return args, cloudAgentFieldError("snapshotHash", "required", "画布参数 snapshotHash 不能为空，请先读取画布")
-	}
 	if len(envelope.Ops) < 1 || len(envelope.Ops) > 20 {
 		return args, cloudAgentFieldError("ops", "item_count", "画布参数 ops 必须包含1到20项操作")
 	}
-	args.SnapshotHash = envelope.SnapshotHash
 	ops := make([]agentCanvasOp, 0, len(envelope.Ops))
 	for i, rawOp := range envelope.Ops {
 		path := fmt.Sprintf("ops[%d]", i)
@@ -79,6 +74,9 @@ func decodeCloudAgentCanvasArgs(raw string) (agentCanvasArgs, error) {
 				}
 			}
 			return args, cloudAgentFieldError(field, issue, fmt.Sprintf("画布参数 %s 无效：%s", field, cloudAgentSafeToolError(cloudAgentJSONArgumentError(err))))
+		}
+		if op.X != nil || op.Y != nil {
+			return args, cloudAgentFieldError(path, "unexpected_field", "画布坐标由服务端落位，Agent 不指定 x/y")
 		}
 		ops = append(ops, op)
 	}

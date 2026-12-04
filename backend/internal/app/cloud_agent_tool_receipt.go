@@ -3,9 +3,11 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	"yingce/backend/internal/canvascommand/execute"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
@@ -103,9 +105,9 @@ func cloudAgentSafeMediaTaskError(task *model.Task) string {
 	return detail
 }
 
-// cloudAgentReadOnlyDirectorWrite：只读运行仍列出 director（仅 action=read），写 action 必须拒绝。
+// cloudAgentReadOnlyDirectorWrite：只读配置仍列出 director（仅 action=read），写 action 必须拒绝。
 func cloudAgentReadOnlyDirectorWrite(state *cloudAgentRuntime, call cloudAgentCall) bool {
-	return call.Function.Name == cloudAgentDirectorTool && state.Request.PermissionMode == "read_only" && cloudAgentWriteCall(call)
+	return call.Function.Name == cloudAgentDirectorTool && cloudAgentRunReadOnly(state) && cloudAgentWriteCall(call)
 }
 
 // cloudAgentCallPermitted 判断当前权限下这次调用能否执行，审批决定与执行前检查共用同一规则。
@@ -116,9 +118,10 @@ func cloudAgentCallPermitted(state *cloudAgentRuntime, call cloudAgentCall) bool
 }
 
 // cloudAgentModelHiddenFields 列出只供界面、版本链与审计使用、模型不会回传给任何工具参数的字段。
-// 处理函数照常返回完整结果（recordCanvasBatchHash 等在投影之前读取），这里只从模型那份里去掉。
+// C 类内部 hash 字段（canvasSnapshotHash / beforeCanvasSnapshotHash / beforeSnapshotHash）在此处隐藏：
+// 它们即使仍由旧回执携带，也不得回流给模型；这里只从模型那份里去掉。
 var cloudAgentModelHiddenFields = map[string][]string{
-	// 导演写入：模型下一步只需要场景 snapshotHash（作为 expectedSceneHash）。
+	// 导演写入结果仍可能携带内部快照字段（见 director tool）；防御性隐藏，避免回流模型。
 	cloudAgentDirectorTool: {"canvasId", "canvasSnapshotHash", "beforeCanvasSnapshotHash"},
 	// 撤销/重做的 operationId 是写入记录行 ID，没有工具接收它。
 	"canvas_undo": {"operationId", "canvasId"},
@@ -128,7 +131,7 @@ var cloudAgentModelHiddenFields = map[string][]string{
 func cloudAgentWithoutModelHiddenFields(toolName string, fields map[string]any) map[string]any {
 	hidden := cloudAgentModelHiddenFields[toolName]
 	if cloudAgentCanvasWriteTool(toolName) {
-		// canvasId 是本轮唯一画布，beforeSnapshotHash 只给版本链登记使用。
+		// canvasId 是本轮唯一画布；beforeSnapshotHash 是仍可能残留在旧结果里的内部字段，防御性隐藏。
 		hidden = append(append([]string{}, hidden...), "canvasId", "beforeSnapshotHash")
 	}
 	present := false
@@ -151,20 +154,360 @@ func cloudAgentWithoutModelHiddenFields(toolName string, fields map[string]any) 
 	return trimmed
 }
 
+// 模型边界的版本令牌清洗。内部实现（读账本、写前置校验、版本链、UI 事件）允许
+// 继续携带令牌；只有进入 Canonical.Messages 的那一份被剥离，并把令牌值静默记到
+// ServerSnapshotHashes 供写调用执行时注入。权威始终在服务端读账本。
+var cloudAgentModelTokenKeys = map[string]bool{
+	"snapshot": true, "snapshothash": true, "beforesnapshothash": true,
+	"aftersnapshothash": true, "canvassnapshothash": true, "mediasnapshothash": true,
+	"expectedscenehash": true, "scenehash": true,
+}
+
+// cloudAgentTokenKeyName 把键归一成只看字母的形态，兼容 camelCase / snake_case / 大小写变体。
+func cloudAgentTokenKeyName(key string) string {
+	var out strings.Builder
+	for _, r := range strings.ToLower(key) {
+		if r >= 'a' && r <= 'z' {
+			out.WriteRune(r)
+		}
+	}
+	return out.String()
+}
+
+func cloudAgentIsModelTokenKey(key string) bool {
+	return cloudAgentModelTokenKeys[cloudAgentTokenKeyName(key)]
+}
+
+// 文本里的令牌形态（含 stale_snapshot 这类 issue 名）也属于模型可见面，统一抹掉。
+var cloudAgentTokenInText = regexp.MustCompile(`(?i)[A-Za-z0-9_]*snapshot[A-Za-z0-9_]*`)
+var cloudAgentRepeatedSpace = regexp.MustCompile(` {2,}`)
+
+func cloudAgentScrubTokenText(text string) string {
+	cleaned := cloudAgentTokenInText.ReplaceAllString(text, "")
+	cleaned = strings.ReplaceAll(cleaned, "版本令牌", "")
+	return strings.TrimSpace(cloudAgentRepeatedSpace.ReplaceAllString(cleaned, " "))
+}
+
+// cloudAgentScrubModelValue 递归剥离所有版本令牌键，并顺带清理字符串值里的令牌字样。
+// 嵌套令牌一律只剥离不记账；顶层令牌由 cloudAgentRecordTopLevelTokens 静默记录。
+func cloudAgentScrubModelValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for key, item := range typed {
+			if cloudAgentIsModelTokenKey(key) {
+				continue
+			}
+			out[key] = cloudAgentScrubModelValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = cloudAgentScrubModelValue(item)
+		}
+		return out
+	case []map[string]any:
+		out := make([]map[string]any, len(typed))
+		for index, item := range typed {
+			out[index] = cloudAgentScrubModelValue(item).(map[string]any)
+		}
+		return out
+	case string:
+		return cloudAgentScrubTokenText(typed)
+	default:
+		return value
+	}
+}
+
+// cloudAgentRecordTopLevelTokens 在剥离前静默记下该工具交付的令牌值。
+func cloudAgentRecordTopLevelTokens(state *cloudAgentRuntime, fields map[string]any) {
+	if state == nil {
+		return
+	}
+	for key, item := range fields {
+		name := cloudAgentTokenKeyName(key)
+		if name == "snapshot" || !cloudAgentModelTokenKeys[name] {
+			continue
+		}
+		text, ok := item.(string)
+		if !ok || strings.TrimSpace(text) == "" || strings.HasPrefix(text, "<") ||
+			cloudAgentTokenKeyName(text) == name {
+			continue
+		}
+		if state.ServerSnapshotHashes == nil {
+			state.ServerSnapshotHashes = map[string]string{}
+		}
+		state.ServerSnapshotHashes[name] = text
+	}
+}
+
+// cloudAgentRewriteModelStale 把"快照过期"的模型可见错误换成语义提示：模型不需要知道
+// 令牌字段名，只要知道要重读目标再提交。内部错误类型与事件载荷保持原样。
+func cloudAgentRewriteModelStale(fields map[string]any, issue string) map[string]any {
+	clean := make(map[string]any, len(fields)+2)
+	for key, value := range fields {
+		switch key {
+		case "field", "issue", "guidance", "parameters", "argumentHints", "exampleArguments", "retryArgumentsPatch":
+			continue
+		}
+		clean[key] = value
+	}
+	clean["requiredAction"] = "reread"
+	if issue == "reread_required" {
+		clean["message"] = cloudAgentRereadTargetMessage
+	} else {
+		clean["message"] = "目标内容已被其他改动更新，请重新读取后重试"
+	}
+	return clean
+}
+
+// agentReceiptProjector 是模型视界的精简规则：handled=false 表示这条规则不认识
+// 该回执，交给下一条 / 通用递归。规则只收在这张表里，序列化出口与内部对象都不动。
+type agentReceiptProjector func(toolName string, value any) (projected any, handled bool)
+
+// cloudAgentReceiptProjectors 是全部精简规则的单一真相源。新增 / 调整规则只加改这里。
+var cloudAgentReceiptProjectors = []agentReceiptProjector{
+	projectCanvasNewReceipt,
+}
+
+func projectAgentReceiptForModel(toolName string, value any) (any, bool) {
+	for _, projector := range cloudAgentReceiptProjectors {
+		if projected, handled := projector(toolName, value); handled {
+			return projected, true
+		}
+	}
+	return nil, false
+}
+
+// projectCanvasNewReceipt 只认 canvas 命令回执：把 new 的内部字段信封投影成
+// writtenFields / defaultFields，显式值与整份渲染正文都不进模型视界。
+// 没带信封的回执交回通用链路，避免影响其它工具与非 new 命令。
+func projectCanvasNewReceipt(toolName string, value any) (any, bool) {
+	if toolName != cloudAgentCanvasToolName {
+		return nil, false
+	}
+	switch typed := value.(type) {
+	case execute.Receipt:
+		out := canvasNewReceiptMap(map[string]any{}, typed.Output)
+		out["steps"] = projectCanvasNewStepValue(typed.Steps)
+		if typed.Summary != "" {
+			out["summary"] = typed.Summary
+		}
+		if typed.Error != "" {
+			out["error"] = typed.Error
+		}
+		return out, true
+	case *execute.Receipt:
+		if typed == nil {
+			return nil, false
+		}
+		return projectCanvasNewReceipt(toolName, *typed)
+	case map[string]any:
+		output, _ := typed["output"].(string)
+		steps := typed["steps"]
+		if !canvasNewReceiptHasEnvelope(output) && !canvasNewReceiptHasEnvelope(steps) {
+			return nil, false
+		}
+		out := make(map[string]any, len(typed)+2)
+		for key, item := range typed {
+			if key != "output" && key != "steps" {
+				out[key] = item
+			}
+		}
+		out = canvasNewReceiptMap(out, output)
+		if _, exists := typed["steps"]; exists {
+			out["steps"] = projectCanvasNewStepValue(steps)
+		}
+		return out, true
+	default:
+		return nil, false
+	}
+}
+
+// canvasNewReceiptMap 把一条 output 拆成「首行 + writtenFields + defaultFields」，
+// 60 rune 截断与标题剔除都在这里，源侧不参与显示口径。
+func canvasNewReceiptMap(out map[string]any, output string) map[string]any {
+	projected, written, defaults := canvasNewReceiptFields(output)
+	out["output"] = projected
+	if len(written) > 0 {
+		out["writtenFields"] = written
+	}
+	if len(defaults) > 0 {
+		out["defaultFields"] = defaults
+	}
+	return out
+}
+
+// canvasNewReceiptFields 剥掉输出里的内部信封，返回面向模型的首行与两份清单。
+func canvasNewReceiptFields(output string) (string, []string, []string) {
+	var written, defaults []string
+	kept := make([]string, 0, 1)
+	for _, line := range strings.Split(output, "\n") {
+		if !strings.HasPrefix(line, canvasNewReceiptMarker) {
+			kept = append(kept, line)
+			continue
+		}
+		envelope := canvasNewFieldEnvelope{}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(line, canvasNewReceiptMarker)), &envelope); err != nil {
+			continue
+		}
+		for _, field := range envelope.Fields {
+			name := strings.TrimSpace(field.Name)
+			if name == "" || name == "title" || strings.HasPrefix(name, "title.") || strings.Contains(name, "=") {
+				continue
+			}
+			if field.Explicit {
+				// 显式字段只报名字：值是调用方刚写进去的，回显即重复计费。
+				written = append(written, name)
+				continue
+			}
+			value := strings.TrimSpace(strings.ReplaceAll(field.Value, "\r", ""))
+			value = strings.ReplaceAll(value, "\n", " / ")
+			if value == "" {
+				continue
+			}
+			defaults = append(defaults, name+"="+truncateRunes(value, canvasNewFieldReceiptRunes))
+		}
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n")), written, defaults
+}
+
+// canvasNewReceiptHasEnvelope 递归报告值里是否带 new 字段信封。
+func canvasNewReceiptHasEnvelope(value any) bool {
+	switch typed := value.(type) {
+	case string:
+		return strings.Contains(typed, canvasNewReceiptMarker)
+	case execute.Receipt:
+		return canvasNewReceiptHasEnvelope(typed.Output) || canvasNewReceiptHasEnvelope(typed.Steps)
+	case map[string]any:
+		for _, item := range typed {
+			if canvasNewReceiptHasEnvelope(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range typed {
+			if canvasNewReceiptHasEnvelope(item) {
+				return true
+			}
+		}
+	case []execute.OpResult:
+		for _, item := range typed {
+			if canvasNewReceiptHasEnvelope(item.Output) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// projectCanvasNewStepValue 递归投影 program 批量回执：steps 里可能是结构体、
+// map 或嵌套 result，不能只裁顶层。
+func projectCanvasNewStepValue(value any) any {
+	switch typed := value.(type) {
+	case execute.OpResult:
+		// new 步骤的命令原文含 heredoc / --prompt 值，回显即重复计费：投影后不保留 command。
+		entry := map[string]any{"name": typed.Name, "status": typed.Status}
+		if !canvasNewReceiptHasEnvelope(typed.Output) {
+			entry["command"] = typed.Source
+		}
+		entry = canvasNewReceiptMap(entry, typed.Output)
+		if typed.Error != "" {
+			entry["error"] = typed.Error
+		}
+		return entry
+	case []execute.OpResult:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = projectCanvasNewStepValue(item)
+		}
+		return out
+	case map[string]any:
+		hasEnvelope := canvasNewReceiptHasEnvelope(typed["output"]) || canvasNewReceiptHasEnvelope(typed["result"])
+		out := make(map[string]any, len(typed)+2)
+		for key, item := range typed {
+			if hasEnvelope && (key == "command" || key == "source") {
+				continue
+			}
+			switch key {
+			case "output":
+				out = canvasNewReceiptMap(out, stringValue(item))
+			case "result":
+				out[key] = projectCanvasNewStepValue(item)
+			default:
+				out[key] = item
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for index, item := range typed {
+			out[index] = projectCanvasNewStepValue(item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
 // cloudAgentModelToolResult 是"面向模型的那一份"工具结果。
 //
 // 审批卡明细是写给人看的，而且已经通过 approval_requested 事件进了 SSE/界面；
-// 进入模型历史的工具结果只保留模型真正需要的东西：发生了什么、哪个节点、哪个快照。
-// 原生技能读取也区分模型正文与面向用户的回执。
-//
-// task_get 等工具的返回里
-// 不带 preview，因此原样穿过，不受影响。
+// 进入模型历史的工具结果只保留模型真正需要的东西：发生了什么、哪个节点。
+// 所有版本令牌在这里被剥离，令牌值只留在服务端的 ServerSnapshotHashes。
 func cloudAgentModelToolResult(toolName string, result any) any {
+	return cloudAgentScrubModelToolResult(nil, toolName, result)
+}
+
+// cloudAgentReceiptForAgent 是 Agent 视界的唯一投影出口：canonical tool message
+// 与 CLI 终端输出都必须经它（或带运行态的 withState 变体），终端所见即工具消息所发。
+// err 只在这里补一条脱敏后的错误事实，不把原始错误文本带进视界。
+func cloudAgentReceiptForAgent(toolName string, result any, err error) any {
+	return cloudAgentReceiptForAgentWithState(nil, toolName, result, err)
+}
+
+// cloudAgentReceiptForAgentWithState 与无状态版的唯一差别是会静默记账顶层令牌，
+// 供真实运行的可执行 clone 注入使用；裁剪规则两张出口共用同一张 projector 表。
+func cloudAgentReceiptForAgentWithState(state *cloudAgentRuntime, toolName string, result any, err error) any {
+	if err != nil {
+		fields, ok := result.(map[string]any)
+		if !ok || fields == nil {
+			fields = map[string]any{}
+		}
+		detail := make(map[string]any, len(fields)+1)
+		for key, value := range fields {
+			detail[key] = value
+		}
+		if _, exists := detail["error"]; !exists {
+			detail["error"] = cloudAgentSafeToolError(err)
+		}
+		result = detail
+	}
+	return cloudAgentScrubModelToolResult(state, toolName, result)
+}
+
+// cloudAgentScrubModelToolResult 是真正挂在运行态上的入口：state 非空时顺带静默记账。
+func cloudAgentScrubModelToolResult(state *cloudAgentRuntime, toolName string, result any) any {
+	if projected, handled := projectAgentReceiptForModel(toolName, result); handled {
+		result = projected
+	}
 	fields, ok := result.(map[string]any)
 	if !ok {
-		return result
+		return cloudAgentScrubModelValue(result)
 	}
 	fields = cloudAgentWithoutModelHiddenFields(toolName, fields)
+	issue, _ := fields["issue"].(string)
+	field, _ := fields["field"].(string)
+	errorClass, _ := fields["errorClass"].(string)
+	requiredAction, _ := fields["requiredAction"].(string)
+	if issue == "stale_snapshot" || issue == "reread_required" ||
+		cloudAgentIsModelTokenKey(field) ||
+		(errorClass == cloudAgentToolErrorStateConflict && requiredAction == "reread_canvas") {
+		return cloudAgentScrubModelValue(cloudAgentRewriteModelStale(fields, issue))
+	}
+	cloudAgentRecordTopLevelTokens(state, fields)
+	fields = cloudAgentScrubModelValue(fields).(map[string]any)
 	preview, hasPreview := fields["preview"]
 	if !hasPreview {
 		return fields
@@ -180,18 +523,21 @@ func cloudAgentModelToolResult(toolName string, result any) any {
 	// 真正发生后才会产生，所以必须给出结果口径，否则模型会以为还在等审批并反复重读重试。
 	if cloudAgentCanvasWriteTool(toolName) {
 		receipt["applied"] = true
-		receipt["outcome"] = "本次画布操作已执行；每个模型步骤最多一个写入/生成调用，可在下一模型步骤复用本回执的新 snapshotHash 继续；仅在实际冲突或所需状态未知时重新读取目标并核对原操作"
+		receipt["outcome"] = "本次画布操作已执行；每个模型步骤最多一个写入/生成调用，继续新操作前按需读取目标字段，不要仅凭回执断言当前内容"
 		if fields["replayed"] == true {
-			receipt["outcome"] = "这是该批次已提交的历史回执，本次没有重复写入或再次申请审批；snapshotHash/storyboardRevision 属于原提交。currentSnapshotHash 仅标记当前版本；继续新批次前按需读取目标字段和查缺，不能据历史回执断言当前内容未被人工修改"
+			receipt["outcome"] = "这是该批次已提交的历史回执，本次没有重复写入或再次申请审批；继续新批次前按需读取目标字段和查缺，不能据历史回执断言当前内容未被人工修改"
 		}
 		if item := cloudAgentReceiptItemSummary(preview); item != "" {
 			receipt["summary"] = item
 		}
 	}
 	receipt["previewOmitted"] = true
-	receipt["previewNote"] = "审批卡明细只发给用户；本回执保留变更条目、nodeId 与 snapshotHash"
+	receipt["previewNote"] = "审批卡明细只发给用户；本回执保留变更条目与 nodeId"
 	return receipt
 }
+
+// cloudAgentRereadTargetMessage 是"服务端没有记录可注入"时的语义错误；不出现任何令牌字段名。
+const cloudAgentRereadTargetMessage = "请先读取目标画布/节点后再提交本次写入"
 
 // cloudAgentReceiptItemSummary 取审批预览里面向节点的短句（"修改分镜脚本《…》"），
 // 它描述的是发生了什么，而不是"准备做什么"。
@@ -203,76 +549,8 @@ func cloudAgentReceiptItemSummary(preview any) string {
 	return strings.TrimSpace(value.Items[0].Summary)
 }
 
-// cloudAgentRebaseWriteSnapshot 把同一批内后续写入的 snapshotHash 换成该批自己产出的最新版本。
-// 只在模型提交的版本属于本批已出现过的版本时才替换，替换后仍要与当前文档一致才会通过校验，
-// 因此浏览器/其他端的并发改动依旧会被"画布已变化"拒绝。
-func cloudAgentRebaseWriteSnapshot(state *cloudAgentRuntime, call cloudAgentCall) cloudAgentCall {
-	if state == nil || len(state.CanvasBatchHashes) == 0 || !cloudAgentCanvasWriteTool(call.Function.Name) {
-		return call
-	}
-	var args map[string]any
-	if decodeCloudAgentJSONObject(call.Function.Arguments, &args) != nil {
-		return call
-	}
-	requested, _ := args["snapshotHash"].(string)
-	latest := state.CanvasBatchHashes[len(state.CanvasBatchHashes)-1]
-	if requested == "" || requested == latest || latest == "" {
-		return call
-	}
-	known := false
-	for _, hash := range state.CanvasBatchHashes {
-		if hash == requested {
-			known = true
-			break
-		}
-	}
-	if !known {
-		return call
-	}
-	args["snapshotHash"] = latest
-	encoded, err := json.Marshal(args)
-	if err != nil {
-		return call
-	}
-	call.Function.Arguments = string(encoded)
-	return call
-}
-
-// recordCanvasBatchHash 在写入成功后登记本批的版本链（写入前的版本 + 写入产出的版本）。
-func (state *cloudAgentRuntime) recordCanvasBatchHash(result any, toolName string) {
-	// Previs uses a scene snapshotHash for its own optimistic concurrency. It
-	// must never enter the whole-canvas batch chain used to rebase canvas writes.
-	// Only results from canvas write tools carry the canvas snapshot contract.
-	if state == nil || !cloudAgentCanvasWriteTool(toolName) {
-		return
-	}
-	fields, ok := result.(map[string]any)
-	if !ok {
-		return
-	}
-	if fields["replayed"] == true {
-		return
-	}
-	produced, _ := fields["snapshotHash"].(string)
-	if toolName == cloudAgentDirectorTool {
-		produced, _ = fields["canvasSnapshotHash"].(string)
-	}
-	if produced == "" {
-		return
-	}
-	if len(state.CanvasBatchHashes) == 0 {
-		before, _ := fields["beforeSnapshotHash"].(string)
-		if toolName == cloudAgentDirectorTool {
-			before, _ = fields["beforeCanvasSnapshotHash"].(string)
-		}
-		if before != "" {
-			state.CanvasBatchHashes = append(state.CanvasBatchHashes, before)
-		}
-	}
-	if last := state.CanvasBatchHashes; len(last) == 0 || last[len(last)-1] != produced {
-		state.CanvasBatchHashes = append(state.CanvasBatchHashes, produced)
-	}
-}
+// 批内 rebase 与版本链登记已整体退役：读账本负责"读时记账、写时对账"，
+// 写落库由 revision CAS 串行化。服务端不再生成、缓存或回传版本令牌给模型。
 
 // cloudAgentReadResultInContext reports whether the full cached result is still
 // present in the canonical transcript. Context compaction deliberately removes old

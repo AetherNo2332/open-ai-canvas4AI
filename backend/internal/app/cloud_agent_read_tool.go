@@ -147,6 +147,9 @@ func cloudAgentReadCanvasState(repo *repository.Repository, userID string, state
 	if err != nil {
 		return nil, err
 	}
+	// 就地记账：这次读取看到的就是这一版画布。后续画布写操作的新鲜度判据以账本为准，
+	// 不再依赖模型回传快照令牌（记账失败只让写入按「没读过」拒绝，不影响本次读取）。
+	state.CanvasRead = cloudAgentReadLedgerCapture(doc, canvas.Revision)
 	if includeRelated {
 		depth = 0
 	}
@@ -163,15 +166,7 @@ func cloudAgentReadMediaVersions(repo *repository.Repository, userID string, sta
 	if err != nil {
 		return nil, BadAuthRequest(err.Error())
 	}
-	canvas, err := repo.CanvasProjectForUser(userID, state.Request.CanvasID)
-	if err != nil {
-		return nil, err
-	}
-	doc, err := creationDocument(canvas.PayloadJSON)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"nodeId": args.NodeIDs[0], "mediaVersions": page, "snapshotHash": cloudAgentCanvasHash(doc)}, nil
+	return map[string]any{"nodeId": args.NodeIDs[0], "mediaVersions": page}, nil
 }
 
 // cloudAgentCanvasStateDepth validates paging and subgraph arguments and
