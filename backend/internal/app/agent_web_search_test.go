@@ -79,7 +79,7 @@ func TestAgentWebSearchExecutionAndDisclosure(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"query":"latest film news","results":[{"title":"News","url":"https://example.com/news","content":"A source summary"},{"title":"Unsafe","url":"javascript:alert(1)","content":"bad"}]}`)), Header: make(http.Header)}, nil
 	})}
-	for _, req := range []CloudAgentRequest{{WebSearchEnabled: true, PermissionMode: "read_only"}, {WebSearchEnabled: true, PermissionMode: "read_only", subagent: &SubagentRuntime{Depth: 1}}} {
+	for _, req := range []CloudAgentRequest{{WebSearchEnabled: true, PermissionMode: "request_approval"}, {WebSearchEnabled: true, PermissionMode: "request_approval", subagent: &SubagentRuntime{Depth: 1}}} {
 		if !cloudAgentToolAllowed(req, "web_search") {
 			t.Fatal("search missing from parent/child tool catalog")
 		}

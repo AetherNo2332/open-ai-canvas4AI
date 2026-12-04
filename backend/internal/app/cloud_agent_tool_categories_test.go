@@ -96,7 +96,7 @@ func TestCloudAgentPreviousStepCallsDoNotChangeToolDefinitions(t *testing.T) {
 }
 
 func TestCloudAgentToolCategoriesRespectCapabilityAndPermission(t *testing.T) {
-	readOnly := CloudAgentRequest{PermissionMode: "read_only", ContextScope: []string{"canvas"}}
+	readOnly := CloudAgentRequest{PermissionMode: "request_approval", readOnlyProfile: true, ContextScope: []string{"canvas"}}
 	readTools := cloudAgentToolNames(cloudAgentVisibleTools(cloudAgentTools(readOnly), "", nil, nil))
 	if containsToolName(readTools, "canvas_apply_ops") || containsToolName(readTools, "generate_media") {
 		t.Fatalf("read-only run exposed a write tool: %v", readTools)

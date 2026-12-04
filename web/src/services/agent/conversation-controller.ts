@@ -18,6 +18,8 @@ export type AgentConversationControllerState = {
     run: AgentRunSnapshot | null;
     approval: AgentApprovalSnapshot | null;
     queue?: AgentConversationQueue;
+    /** Queue fetch/action failures stay separate from conversation errors. */
+    queueError?: string;
     pending?: AgentPendingSubmission | null;
     draft: string;
     contextUsage: AgentContextUsage;
@@ -42,6 +44,9 @@ type ControllerOptions = {
     prepare?: () => Promise<void>;
     createId?: () => string;
     now?: () => string;
+    /** Background dispatch polling for a paused-free queue with no live run. */
+    queuePollIntervalMs?: number;
+    queuePollMaxRounds?: number;
     initial?: Partial<Pick<AgentConversationControllerState, "model" | "reasoningMode" | "skillIds" | "sendMode">>;
 };
 
@@ -54,7 +59,7 @@ function sameScope(left: AgentBusinessScope, right: AgentBusinessScope) {
 }
 
 function recordFromConversation(summary: AgentConversation, existing?: AgentConversationRecord): AgentConversationRecord {
-    const record = existing || { id: summary.id, messages: [], run: null, permissionMode: "read_only" as const, createdAt: summary.createdAt };
+    const record = existing || { id: summary.id, messages: [], run: null, permissionMode: "request_approval" as const, createdAt: summary.createdAt };
     return { ...record, serverConversationId: summary.id, title: summary.title, archived: summary.archived, updatedAt: summary.updatedAt };
 }
 
@@ -80,6 +85,11 @@ export class AgentConversationController {
     private directoryRequest?: Promise<void>;
     private submissions = new Map<string, AgentPendingSubmission>();
     private persistTimer: ReturnType<typeof setTimeout> | undefined;
+    private readonly queuePollIntervalMs: number;
+    private readonly queuePollMaxRounds: number;
+    private queuePollTimer: ReturnType<typeof setTimeout> | undefined;
+    private queuePollRounds = 0;
+    private lastQueueRunId = "";
 
     constructor(options: ControllerOptions) {
         this.identity = {
@@ -92,6 +102,8 @@ export class AgentConversationController {
         this.prepare = options.prepare;
         this.createId = options.createId || (() => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`);
         this.now = options.now || (() => new Date().toISOString());
+        this.queuePollIntervalMs = options.queuePollIntervalMs ?? 2500;
+        this.queuePollMaxRounds = options.queuePollMaxRounds ?? 24;
         const initial: Partial<Pick<AgentConversationControllerState, "model" | "reasoningMode" | "skillIds" | "sendMode">> = options.initial || {};
         this.stateValue = {
             status: "loading",
@@ -235,6 +247,9 @@ export class AgentConversationController {
         const record = this.record(id);
         if (this.disposed || view !== this.viewVersion || !record) return;
         this.stopEvents();
+        this.clearQueuePoll();
+        this.queuePollRounds = 0;
+        this.lastQueueRunId = "";
         this.document = { ...this.document, activeId: id };
         this.set({
             activeConversationId: id,
@@ -243,6 +258,7 @@ export class AgentConversationController {
             approval: record.run?.approval || null,
             draft: draft ?? record.draft ?? "",
             queue: undefined,
+            queueError: "",
             pending: this.submissions.get(id) || pending,
             busy: this.submissions.has(id),
             connection: "connected",
@@ -273,6 +289,9 @@ export class AgentConversationController {
         const { draft, pending } = await this.loadComposer(recordId);
         if (this.disposed || view !== this.viewVersion) return false;
         this.stopEvents();
+        this.clearQueuePoll();
+        this.queuePollRounds = 0;
+        this.lastQueueRunId = "";
         const current = this.record(recordId);
         const record: AgentConversationRecord = existing
             ? { ...(current || existing), run }
@@ -298,6 +317,7 @@ export class AgentConversationController {
             approval: run.approval || null,
             draft: draft ?? record.draft ?? "",
             queue: undefined,
+            queueError: "",
             pending: this.submissions.get(recordId) || pending,
             busy: this.submissions.has(recordId),
             connection: "connected",
@@ -319,13 +339,16 @@ export class AgentConversationController {
         if (this.disposed || this.stateValue.status !== "ready") return;
         ++this.viewVersion;
         this.stopEvents();
+        this.clearQueuePoll();
+        this.queuePollRounds = 0;
+        this.lastQueueRunId = "";
         const id = this.createId();
         const record: AgentConversationRecord = {
             id,
             title: "新对话",
             messages: [],
             run: null,
-            permissionMode: "read_only",
+            permissionMode: "request_approval",
             model: this.stateValue.model || undefined,
             reasoningMode: this.stateValue.reasoningMode,
             storyboardDisabled: this.stateValue.storyboardDisabled,
@@ -342,6 +365,7 @@ export class AgentConversationController {
             run: null,
             approval: null,
             queue: undefined,
+            queueError: "",
             pending: null,
             draft: "",
             error: "",
@@ -489,7 +513,13 @@ export class AgentConversationController {
         if (!record) return;
         const serverConversationId = run?.conversationId || receiptConversationId;
         const clearDraft = !preserveDraft && (record.draft ?? "") === pending.composerDraft;
-        const messages = run ? record.messages.map((message) => (message.id === pending.messageId ? { ...message, id: `user-${run.id}`, runId: run.id } : message)) : record.messages;
+        const messages = run
+            ? record.messages.map((message) => (message.id === pending.messageId ? { ...message, id: `user-${run.id}`, runId: run.id } : message))
+            : pending.conversationMessage
+              ? // The server kept the send in its queue and returned no run: the
+                // optimistic bubble would duplicate the queue row, so drop it.
+                record.messages.filter((message) => message.id !== pending.messageId)
+              : record.messages;
         this.patchRecord(localId, {
             messages,
             ...(run ? { run, model: run.model || record.model } : {}),
@@ -522,14 +552,76 @@ export class AgentConversationController {
             const queue = await this.client.getConversationQueue(conversationId, this.signal());
             if (this.isCurrentView(localId, view) && this.currentServerConversationId() === conversationId) this.applyQueue(queue);
         } catch (cause) {
-            if (this.isCurrentView(localId, view)) this.set({ error: cause instanceof Error ? cause.message : "待发消息读取失败" });
+            if (this.isCurrentView(localId, view)) this.set({ queueError: cause instanceof Error ? cause.message : "待发消息读取失败" });
         }
     }
 
     private applyQueue(queue: AgentConversationQueue) {
+        if ((queue.latestRunId || "") !== this.lastQueueRunId) {
+            this.lastQueueRunId = queue.latestRunId || "";
+            this.queuePollRounds = 0;
+        }
         const current = this.stateValue.queue;
-        if (current?.conversationId === queue.conversationId && current.revision > queue.revision) return;
-        this.set({ queue });
+        if (current?.conversationId === queue.conversationId && current.revision > queue.revision) {
+            this.set({ queueError: "" });
+            return;
+        }
+        this.set({ queue, queueError: "" });
+        this.scheduleQueuePoll();
+    }
+
+    /**
+     * The backend dispatches a queued message after the previous run ends; with
+     * no live run to stream, poll until the queue empties, the queue pauses, or
+     * a new run appears (then reconnect to its event stream).
+     */
+    private scheduleQueuePoll() {
+        this.clearQueuePoll();
+        if (this.disposed) return;
+        const queue = this.stateValue.queue;
+        if (!queue || queue.paused) {
+            this.queuePollRounds = 0;
+            return;
+        }
+        // A dispatch can finish before the run_completed refresh: the queue is
+        // already empty while latestRunId points at the new run. Hand off even
+        // then, otherwise the page stays on the finished run.
+        const switching = Boolean(queue.latestRunId && queue.latestRunId !== this.stateValue.run?.id);
+        if (!switching && (activeRun(this.stateValue.run) || !queue.items.length)) {
+            this.queuePollRounds = 0;
+            return;
+        }
+        if (this.queuePollRounds >= this.queuePollMaxRounds) return;
+        this.queuePollTimer = setTimeout(
+            () => {
+                this.queuePollTimer = undefined;
+                void this.pollQueueForDispatch();
+            },
+            switching && this.queuePollRounds === 0 ? 0 : this.queuePollIntervalMs,
+        );
+    }
+
+    private async pollQueueForDispatch() {
+        if (this.disposed) return;
+        this.queuePollRounds += 1;
+        const view = this.viewVersion;
+        const conversationId = this.currentServerConversationId();
+        await this.refreshQueue();
+        if (this.disposed || view !== this.viewVersion) return;
+        const queue = this.stateValue.queue;
+        if (!queue) return;
+        if (queue.latestRunId && queue.latestRunId !== this.stateValue.run?.id) {
+            // A new run took the message: attach to its stream instead of polling.
+            await this.loadHistory(this.stateValue.activeConversationId, conversationId, view);
+            return;
+        }
+        if (queue.paused || !queue.items.length || activeRun(this.stateValue.run)) return;
+        this.scheduleQueuePoll();
+    }
+
+    private clearQueuePoll() {
+        if (this.queuePollTimer) clearTimeout(this.queuePollTimer);
+        this.queuePollTimer = undefined;
     }
 
     async editQueued(item: AgentQueuedMessage, prompt: string) {
@@ -581,6 +673,9 @@ export class AgentConversationController {
                 this.updateRecord({ run: next });
                 this.schedulePersist();
             }
+            // The cancelled run can release the next queued message; refresh now
+            // instead of waiting for the run_cancelled SSE frame.
+            await this.refreshQueue();
         }
         return receipt.accepted;
     }
@@ -610,6 +705,14 @@ export class AgentConversationController {
         return receipt.changed;
     }
 
+    /** 置顶是 UI 本地元数据，只写入本地记录的 adapterData，不进入任何请求或后端契约。 */
+    setConversationPinned(id: string, pinned: boolean) {
+        const record = this.document.conversations.find((item) => item.id === id);
+        if (this.disposed || !record) return;
+        this.patchRecord(id, { adapterData: { ...record.adapterData, pinned } });
+        this.schedulePersist();
+    }
+
     async archiveConversation(id: string) {
         const record = this.document.conversations.find((item) => item.id === id);
         if (this.disposed || !record || this.submissions.has(id)) return false;
@@ -628,6 +731,7 @@ export class AgentConversationController {
         this.disposed = true;
         this.lifetime.abort();
         this.stopEvents();
+        this.clearQueuePoll();
         if (this.persistTimer) clearTimeout(this.persistTimer);
         this.listeners.clear();
         this.eventListeners.clear();
@@ -681,7 +785,7 @@ export class AgentConversationController {
                   title: this.titleFor(messages),
                   messages,
                   run: this.stateValue.run,
-                  permissionMode: "read_only",
+                  permissionMode: "request_approval",
                   model: this.stateValue.model || undefined,
                   reasoningMode: this.stateValue.reasoningMode,
                   storyboardDisabled: this.stateValue.storyboardDisabled,

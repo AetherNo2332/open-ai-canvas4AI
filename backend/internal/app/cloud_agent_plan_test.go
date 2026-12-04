@@ -34,7 +34,7 @@ func TestCloudAgentPlanRequiresFirstApprovalOnlyInRequestApproval(t *testing.T) 
 	if cloudAgentPlanRequiresFirstApproval(auto, call) {
 		t.Fatal("auto 模式不应为首次清单弹审批")
 	}
-	readOnly := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "read_only"}}
+	readOnly := &cloudAgentRuntime{Request: CloudAgentRequest{PermissionMode: "request_approval", readOnlyProfile: true}}
 	if cloudAgentPlanRequiresFirstApproval(readOnly, call) {
 		t.Fatal("只读模式不应为首次清单弹审批")
 	}

@@ -49,7 +49,7 @@ func validateCloudAgentRequestBasics(req *CloudAgentRequest) error {
 	if err := validateCloudAgentID(req.IdempotencyKey, "幂等键", 128); err != nil || utf8.RuneCountInString(req.IdempotencyKey) < 8 {
 		return BadAuthRequest("需要 8–128 个字符的幂等键")
 	}
-	if req.PermissionMode != "read_only" && req.PermissionMode != "request_approval" && req.PermissionMode != "auto" {
+	if req.PermissionMode != "request_approval" && req.PermissionMode != "auto" {
 		return BadAuthRequest("无效的 Agent 执行权限")
 	}
 	return nil
@@ -140,12 +140,9 @@ func validateCloudAgentRequestSkills(req *CloudAgentRequest) error {
 	return nil
 }
 
-// validateCloudAgentRequestScope checks the read-only budget, the context
-// scope and the credit limit.
+// validateCloudAgentRequestScope checks the context scope and the credit limit.
+// 只读 profile 的零生成预算由 agentprofiles.validateBudgets 恒守，不占权限模式语义。
 func validateCloudAgentRequestScope(req *CloudAgentRequest) error {
-	if req.PermissionMode == "read_only" && (req.Budget.MaxGenerationTasks != 0 || req.Budget.MaxVideoSeconds != 0) {
-		return BadAuthRequest("只读模式不能设置生成预算")
-	}
 	if len(req.ContextScope) > 1 || (len(req.ContextScope) == 1 && req.ContextScope[0] != "canvas") {
 		return BadAuthRequest("当前仅支持已保存画布摘要，其他上下文尚未开放")
 	}

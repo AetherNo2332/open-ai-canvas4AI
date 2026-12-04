@@ -7,7 +7,7 @@ export const platformAgentPanelAdapter: AgentPanelAdapter = {
         scope: { type: "platform", id: "self" },
         canvasId: "",
         prompt,
-        permissionMode: "read_only",
+        permissionMode: "request_approval",
         contextScope: [],
         budget: { maxCredits: 20, maxSteps: 12 },
         reasoningMode: selection.reasoningMode,

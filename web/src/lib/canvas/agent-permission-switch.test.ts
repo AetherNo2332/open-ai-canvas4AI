@@ -23,7 +23,7 @@ function deps(change: (runId: string, input: { permissionMode: string; requestId
 
 test("switching during an active run on the canvas calls the endpoint and reports it applies to this run", async () => {
     const { log, value } = deps(async (_id, input) => ({ permissionMode: input.permissionMode, changed: true }));
-    await switchAgentPermission("auto", "read_only", { id: "run-1", status: "running" }, true, value as never);
+    await switchAgentPermission("auto", "request_approval", { id: "run-1", status: "running" }, true, value as never);
     assert.deepEqual(log.calls, [["run-1", "auto"]]);
     assert.deepEqual(log.modes, ["auto", "auto"]);
     assert.equal(log.applied, 1);
@@ -34,8 +34,8 @@ test("a failed switch reverts the control and surfaces the error", async () => {
     const { log, value } = deps(async () => {
         throw failure;
     });
-    await switchAgentPermission("read_only", "auto", { id: "run-1", status: "waiting_approval" }, true, value as never);
-    assert.deepEqual(log.modes, ["read_only", "auto"]);
+    await switchAgentPermission("request_approval", "auto", { id: "run-1", status: "waiting_approval" }, true, value as never);
+    assert.deepEqual(log.modes, ["request_approval", "auto"]);
     assert.deepEqual(log.failed, [failure]);
     assert.equal(log.applied, 0);
 });
@@ -47,7 +47,7 @@ test("no active run, a finished run or the off-canvas panel never calls the endp
         [{ id: "run-1", status: "running" }, false],
     ] as const) {
         const { log, value } = deps(async () => ({ permissionMode: "auto", changed: true }));
-        await switchAgentPermission("auto", "read_only", run as never, onCanvas, value as never);
+        await switchAgentPermission("auto", "request_approval", run as never, onCanvas, value as never);
         assert.deepEqual(log.calls, []);
         assert.deepEqual(log.modes, ["auto"]);
     }
@@ -55,5 +55,5 @@ test("no active run, a finished run or the off-canvas panel never calls the endp
 });
 
 test("permission_changed timeline text names both modes", () => {
-    assert.equal(agentPermissionChangedText("read_only", "auto"), "执行权限已从「只读」改为「自动执行」，从下一次工具调用起生效");
+    assert.equal(agentPermissionChangedText("request_approval", "auto"), "执行权限已从「请求审批」改为「自动执行」，从下一次工具调用起生效");
 });

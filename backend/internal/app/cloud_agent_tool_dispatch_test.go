@@ -26,7 +26,7 @@ func TestCloudAgentToolTableMatchesRuntimeDispatch(t *testing.T) {
 	// Include both dynamic parent and child catalogs in the dispatch contract.
 	for _, req := range []CloudAgentRequest{
 		{SubagentEnabled: true, PermissionMode: "auto", ContextScope: []string{"canvas"}},
-		{PermissionMode: "read_only", ContextScope: []string{"canvas"}, subagent: &SubagentRuntime{Depth: 1}},
+		{PermissionMode: "request_approval", ContextScope: []string{"canvas"}, subagent: &SubagentRuntime{Depth: 1}},
 	} {
 		for _, tool := range cloudAgentTools(req) {
 			supported = append(supported, stringField(tool["function"].(map[string]any), "name"))

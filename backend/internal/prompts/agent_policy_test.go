@@ -53,7 +53,7 @@ func TestGeneralPolicyExcludesBusinessSpecificInstructions(t *testing.T) {
 			t.Fatalf("general policy leaked canvas-specific content %q", forbidden)
 		}
 	}
-	for _, expected := range []string{"用户最新消息", "read_only", "plan_update", "ask_user", "finish_run", "安全边界"} {
+	for _, expected := range []string{"用户最新消息", "request_approval", "auto", "plan_update", "ask_user", "finish_run", "安全边界"} {
 		if !strings.Contains(general.Text, expected) {
 			t.Fatalf("general policy omitted required runtime rule %q", expected)
 		}

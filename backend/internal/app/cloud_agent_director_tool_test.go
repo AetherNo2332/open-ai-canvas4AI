@@ -34,9 +34,16 @@ func directorFixture(t *testing.T, permission string, payload string, call cloud
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.Request.PermissionMode = permission
+	// "read_only" 在这里是夹具标签，表示内部只读 profile 态（不再是权限模式枚举值）。
+	state.Request.PermissionMode = "request_approval"
+	if permission == "read_only" {
+		state.Request.readOnlyProfile = true
+	}
 	// 夹具换了权限模式：冻结目录必须按新模式重编，否则只读/可写工具集会与目录不一致。
 	rebuildFrozenCapabilities(t, s, &state, len(state.Skills) > 0)
+	if permission == "read_only" && state.Capabilities != nil {
+		state.Capabilities.ReadOnly = true
+	}
 	state.Calls = []cloudAgentCall{call}
 	state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{"role": "assistant", "content": "", "tool_calls": state.Calls})
 	if err := s.repo.MutateCloudAgent(run.UserID, run.ID, run.Revision, func(current *model.CloudAgentExecution, _ *repository.Repository) error {

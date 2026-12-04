@@ -179,7 +179,7 @@ func validateAgentMessageRequest(input *AgentConversationMessageRequest) error {
 		CanvasID: incoming.CanvasID, Scope: incoming.Scope, AgentDefinitionID: incoming.AgentDefinitionID,
 		DramaEpisodeID: incoming.DramaEpisodeID,
 		Prompt:         incoming.Prompt, IdempotencyKey: incoming.IdempotencyKey, FocusNodeIDs: incoming.FocusNodeIDs,
-		PermissionMode: "read_only",
+		PermissionMode: "request_approval", readOnlyProfile: true,
 	}
 	for _, validate := range []func(*CloudAgentRequest) error{validateAgentBusinessScope, validateCloudAgentRequestBasics, validateCloudAgentRequestFocus} {
 		if err := validate(&input.Request); err != nil {
@@ -468,6 +468,10 @@ func (s *Service) CancelAgentQueuedMessage(userID, conversationID, id string, re
 		if err = tx.FinishAgentQueuedMessage(row, "cancelled", ""); err != nil {
 			return err
 		}
+		// Removing the last pending message must not leave a dead "0 条 · 已暂停".
+		if _, err = tx.ClearIdlePausedQueueIfEmpty(userID, conversationID, q); err != nil {
+			return err
+		}
 		return tx.SaveAgentConversationQueue(q)
 	})
 	if err != nil {
@@ -482,7 +486,7 @@ func (s *Service) UpdateAgentMessageQueue(userID, conversationID string, input A
 	if input.Revision < 1 || (input.Action != "pause" && input.Action != "resume") {
 		return nil, BadAuthRequest("队列操作无效")
 	}
-	err := s.repo.WithAgentConversation(userID, conversationID, func(tx *repository.Repository, q *model.AgentConversationQueue, _ *model.CloudAgentExecution) error {
+	err := s.repo.WithAgentConversation(userID, conversationID, func(tx *repository.Repository, q *model.AgentConversationQueue, latest *model.CloudAgentExecution) error {
 		if q.Revision != input.Revision {
 			return repository.ErrCreationConflict
 		}
@@ -493,6 +497,12 @@ func (s *Service) UpdateAgentMessageQueue(userID, conversationID string, input A
 			if err := tx.InvalidateAgentMessageClaims(userID, conversationID); err != nil {
 				return err
 			}
+		}
+		// Resuming after a failed/cancelled turn must not keep an unanswerable
+		// explicit-answer gate; a completed question keeps waiting on purpose.
+		if input.Action == "resume" && q.AwaitingQuestionID != "" && (latest.Status != "completed" || q.QuestionRunID != latest.ID) {
+			q.AwaitingQuestionID = ""
+			q.QuestionRunID = ""
 		}
 		return tx.SaveAgentConversationQueue(q)
 	})

@@ -47,8 +47,8 @@ func (s *Service) cloudAgentHandleMemoryUpdate(_ *repository.Repository, userID,
 	if state == nil {
 		return nil, BadAuthRequest("当前运行状态无效")
 	}
-	if state.Request.PermissionMode == "read_only" {
-		return nil, BadAuthRequest("只读模式不能修改长期记忆")
+	if state.Request.readOnlyProfile {
+		return nil, BadAuthRequest("只读配置不能修改长期记忆")
 	}
 	if mode := strings.TrimSpace(state.Request.MemoryMode); mode == "" || mode == model.AgentMemoryDocumentModeOff {
 		return nil, BadAuthRequest("本轮没有开启长期记忆，不要调用 memory_update")

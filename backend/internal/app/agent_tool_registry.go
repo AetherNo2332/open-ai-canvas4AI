@@ -175,7 +175,7 @@ func compileAgentRunCapabilityDirectory(definition AgentDefinition, req CloudAge
 	sort.Slice(selected, func(left, right int) bool { return selected[left].order < selected[right].order })
 	tools := make([]map[string]any, 0, len(selected))
 	for _, tool := range selected {
-		if tool.writeOnly || (req.PermissionMode != "read_only" && tool.readOnlySchema != nil && cloudAgentWrite(tool.name)) {
+		if tool.writeOnly || (!req.readOnlyProfile && tool.readOnlySchema != nil && cloudAgentWrite(tool.name)) {
 			capabilities.WriteTools = append(capabilities.WriteTools, tool.name)
 		}
 		tools = append(tools, tool.modelSchema(req))
@@ -184,11 +184,7 @@ func compileAgentRunCapabilityDirectory(definition AgentDefinition, req CloudAge
 }
 
 func (tool agentToolRegistration) eligible(req CloudAgentRequest) bool {
-	if req.PermissionMode == "read_only" && tool.writeOnly {
-		return false
-	}
-	if req.subagent != nil && (tool.name == "ask_user" || tool.name == "finish_run" ||
-		(!req.subagent.WriteGranted && cloudAgentWrite(tool.name))) {
+	if req.readOnlyProfile && tool.writeOnly {
 		return false
 	}
 	return tool.allowed == nil || tool.allowed(req)
@@ -196,7 +192,7 @@ func (tool agentToolRegistration) eligible(req CloudAgentRequest) bool {
 
 func (tool agentToolRegistration) modelSchema(req CloudAgentRequest) map[string]any {
 	switch {
-	case req.PermissionMode == "read_only" && tool.readOnlySchema != nil:
+	case req.readOnlyProfile && tool.readOnlySchema != nil:
 		return tool.readOnlySchema
 	case req.StoryboardDisabled && tool.noStoryboardSchema != nil:
 		return tool.noStoryboardSchema
@@ -218,22 +214,15 @@ func compileRegisteredAgentTools(req CloudAgentRequest, runtimeMode string, capa
 
 func cloudAgentRunAllowsTool(state *cloudAgentRuntime, name string) bool {
 	req := state.Request
-	if state.Subagent != nil {
-		req.subagent = state.Subagent
-	}
 	if state.Capabilities != nil && state.Capabilities.DirectoryVersion != 0 {
 		if state.Capabilities.Tools[name] == 0 {
 			return false
 		}
-		if req.PermissionMode == "read_only" && slices.Contains(state.Capabilities.WriteTools, name) {
+		if state.Capabilities.ReadOnly && slices.Contains(state.Capabilities.WriteTools, name) {
 			return false
 		}
-		// 冻结目录已经按运行条件裁剪过一次；这里按当前角色再校验一次，避免目录与角色
-		// 状态不一致时把写入或平台控制工具放给子代理。
-		if req.subagent != nil && (name == "ask_user" || name == "finish_run" ||
-			(!req.subagent.WriteGranted && cloudAgentWrite(name))) {
-			return false
-		}
+		// 冻结目录已经按运行条件裁剪过一次；这里按当前角色再校验一次，避免目录与
+		// 运行态不一致时把写入或平台控制工具放出权限边界。
 		return true
 	}
 	if state.Capabilities != nil && state.Capabilities.Tools[name] == 0 {
@@ -268,7 +257,20 @@ func (s *Service) checkRegisteredAgentToolBeforeDispatch(run *model.CloudAgentEx
 	return validateCloudAgentToolArguments(parameters, call.Function.Arguments)
 }
 
+// isCloudAgentConversationTool 标记会话族工具的独立执行类别。
+// 本地 conversation 工具不进画布写/审批通道，必须在单点分派里单独认领。
+func isCloudAgentConversationTool(name string) bool {
+	switch name {
+	case "conversation_status", "conversation_create", "conversation_send":
+		return true
+	}
+	return false
+}
+
 func (s *Service) dispatchRegisteredAgentTool(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool) error {
+	if isCloudAgentConversationTool(call.Function.Name) && allowed {
+		return s.dispatchCloudAgentConversationTool(run, state, call, true)
+	}
 	if state.Capabilities != nil && allowed {
 		registration := s.agentDefinitionRegistry().tools[call.Function.Name]
 		if registration.execute == nil || registration.version != state.Capabilities.Tools[call.Function.Name] {
@@ -279,9 +281,15 @@ func (s *Service) dispatchRegisteredAgentTool(run *model.CloudAgentExecution, st
 	return s.routeCloudAgentToolCall(run, state, call, allowed)
 }
 
+// 两态切换：只读配置（readOnlyProfile）不允许提到 auto；platform/drama 是无写工具的
+// 只读业务，同样不允许提到 auto（删掉 read_only 权限态后，这条不变量从模式名改由
+// 业务类型表达）。有写工具的画布业务两态可切。
 func agentRunPermissionPermitted(state *cloudAgentRuntime, mode string) bool {
-	if mode == "read_only" {
-		return true
+	if mode == "auto" {
+		scope := agentBusinessScope(state.Request).Type
+		if scope == AgentPlatformBusinessType || scope == "drama" {
+			return false
+		}
 	}
 	if state.Capabilities != nil {
 		return !state.Capabilities.ReadOnly

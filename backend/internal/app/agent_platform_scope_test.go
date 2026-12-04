@@ -17,7 +17,7 @@ func platformAgentTestRequest() CloudAgentRequest {
 	req.Scope = &AgentBusinessScope{Type: AgentPlatformBusinessType, ID: AgentPlatformSelfScopeID}
 	req.ContextScope = nil
 	req.FocusNodeIDs = nil
-	req.PermissionMode = "read_only"
+	req.PermissionMode = "request_approval"
 	req.IdempotencyKey = "platform-agent-test-key"
 	return req
 }
@@ -82,7 +82,7 @@ func TestPlatformScopedCapabilitiesAndPermissionBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if view.Scope != (AgentBusinessScope{Type: AgentPlatformBusinessType, ID: AgentPlatformSelfScopeID}) || view.AgentDefinitionID != "platform.default" ||
-		strings.Join(view.PermissionModes, ",") != "read_only" || view.Skills || view.WriteTools || view.MemoryPolicy != "off" ||
+		strings.Join(view.PermissionModes, ",") != "request_approval" || view.Skills || view.WriteTools || view.MemoryPolicy != "off" ||
 		view.AllowUserSkills || !view.ModelRequirements.Text || !view.ModelRequirements.ToolCalling || !view.ModelRequirements.StreamOutput ||
 		len(view.Tools) != 3 || !slices.Contains(view.Tools, "ask_user") || !slices.Contains(view.Tools, "finish_run") || !slices.Contains(view.Tools, "plan_update") {
 		t.Fatalf("wrong platform capabilities: %+v", view)

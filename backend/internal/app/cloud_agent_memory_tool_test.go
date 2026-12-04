@@ -15,7 +15,8 @@ func memoryUpdateCall(id, arguments string) cloudAgentCall {
 	return call
 }
 
-// 记忆写入不是画布写入：只在记忆开启且非只读时暴露，子代理不暴露；旧经验工具全部退役。
+// 记忆写入不是画布写入：可见性只由记忆模式（auto/review）与只读内部态决定，
+// 与权限模式、已退役的 subagent 维度无关；旧经验工具全部退役。
 func TestMemoryUpdateToolVisibilityFollowsModeAndPermission(t *testing.T) {
 	base := CloudAgentRequest{PermissionMode: "auto", ContextScope: []string{"canvas"}}
 	for _, test := range []struct {
@@ -31,10 +32,10 @@ func TestMemoryUpdateToolVisibilityFollowsModeAndPermission(t *testing.T) {
 		{"off", func(r *CloudAgentRequest) { r.MemoryMode = model.AgentMemoryDocumentModeOff }, false},
 		{"not derived", func(r *CloudAgentRequest) { r.MemoryMode = "" }, false},
 		{"read only", func(r *CloudAgentRequest) {
-			r.MemoryMode, r.PermissionMode = model.AgentMemoryDocumentModeAuto, "read_only"
+			r.MemoryMode, r.readOnlyProfile = model.AgentMemoryDocumentModeAuto, true
 		}, false},
-		{"subagent", func(r *CloudAgentRequest) {
-			r.MemoryMode, r.subagent = model.AgentMemoryDocumentModeAuto, &SubagentRuntime{Depth: 1}
+		{"read only in review", func(r *CloudAgentRequest) {
+			r.MemoryMode, r.readOnlyProfile = model.AgentMemoryDocumentModeReview, true
 		}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -300,8 +301,9 @@ func TestMemoryUpdateRejectedInReadOnlyRun(t *testing.T) {
 	state := *decoded
 	state.ActiveTaskID = ""
 	state.PiToolBatchTaskID = state.LastStepTaskID
-	if state.Request.PermissionMode != "read_only" || state.Request.MemoryMode != model.AgentMemoryDocumentModeAuto {
-		t.Fatalf("fixture: permission=%q memory=%q", state.Request.PermissionMode, state.Request.MemoryMode)
+	state.Request.readOnlyProfile = true
+	if !state.Request.readOnlyProfile || state.Request.MemoryMode != model.AgentMemoryDocumentModeAuto {
+		t.Fatalf("fixture: readOnly=%v memory=%q", state.Request.readOnlyProfile, state.Request.MemoryMode)
 	}
 	if cloudAgentToolAllowed(state.Request, "memory_update") {
 		t.Fatal("read-only run exposed memory_update")

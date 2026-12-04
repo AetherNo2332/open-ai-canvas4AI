@@ -36,11 +36,11 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function permissionLabel(value: unknown) {
-    return { read_only: "只读", request_approval: "请求审批", auto: "自动执行" }[String(value)] || String(value || "未知");
+    return { request_approval: "请求审批", auto: "自动执行" }[String(value)] || String(value || "未知");
 }
 
 function permissionMode(value: unknown) {
-    return value === "read_only" || value === "request_approval" || value === "auto" ? value : null;
+    return value === "request_approval" || value === "auto" ? value : null;
 }
 
 function toolDetailNodeIds(detail: unknown): Set<string> {

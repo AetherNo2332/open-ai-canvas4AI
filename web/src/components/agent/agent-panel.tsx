@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Alert, App, Button, Dropdown, Input, InputNumber, Popover, Select, Tag } from "antd";
+import { Alert, App, Button, Dropdown, InputNumber, Popover, Select, Tag } from "antd";
 import { Archive, ChevronDown, ChevronRight, CircleStop, History, LoaderCircle, MessageSquarePlus, Paperclip, RotateCcw, Send, Settings2, Sparkles, X } from "lucide-react";
 import { AIMessageMarkdown } from "@/components/ai/ai-message-markdown";
 import { ModelPicker } from "@/components/model-picker";
@@ -28,6 +28,7 @@ import { AGENT_ATTACHMENT_MAX, appendAgentNodeReferences, checkAgentAttachmentFi
 import type { CloudAgentChatAttachment } from "./agent-attachments";
 import { AgentContextRing, AgentApprovalCard, AgentComposerControls } from "./agent-panel-controls";
 import { AgentHistoryView, AgentLauncher, AgentPanelHeader } from "./agent-panel-chrome";
+import { AgentSessionDrawer, AgentSessionSidebar, conversationPinned, useAgentSessionDrawerNarrow } from "./agent-session-sidebar";
 import { AgentPanelSettings } from "./agent-panel-settings";
 import { AgentImageApprovalSettings } from "./agent-image-approval-settings";
 import { AgentMessageQueueList } from "./agent-message-queue";
@@ -222,74 +223,6 @@ function PlanBar({ messages }: { messages: AgentConversationMessage[] }) {
     );
 }
 
-function QueuePanel({
-    queue,
-    busy,
-    onEdit,
-    onPromote,
-    onRemove,
-    onResume,
-    onPause,
-}: {
-    queue: ReturnType<typeof useAgentConversation>["state"]["queue"];
-    busy: boolean;
-    onEdit: (item: NonNullable<typeof queue>["items"][number], prompt: string) => Promise<boolean>;
-    onPromote: (item: NonNullable<typeof queue>["items"][number]) => Promise<boolean>;
-    onRemove: (item: NonNullable<typeof queue>["items"][number]) => Promise<boolean>;
-    onResume: () => Promise<boolean>;
-    onPause: () => Promise<boolean>;
-}) {
-    const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
-    if (!queue?.items.length && !queue?.paused) return null;
-    return (
-        <div className="rounded-xl border border-black/10 bg-white/75 px-3 py-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-                <strong>待发消息 {queue.items.length}</strong>
-                <div className="flex items-center gap-2 text-neutral-500">
-                    {queue.awaitingQuestionId ? <span>等待回答</span> : null}
-                    {queue.paused ? (
-                        <Button size="small" type="text" disabled={busy} onClick={() => void onResume()}>
-                            继续
-                        </Button>
-                    ) : (
-                        <Button size="small" type="text" disabled={busy} onClick={() => void onPause()}>
-                            暂停
-                        </Button>
-                    )}
-                </div>
-            </div>
-            {queue.pauseReason ? <p className="mt-1 text-neutral-500">{queue.pauseReason}</p> : null}
-            <div className="mt-2 space-y-1.5">
-                {queue.items.map((item) => (
-                    <div key={item.id} className="rounded-lg bg-black/[0.035] px-2 py-1.5">
-                        {editing?.id === item.id ? (
-                            <div className="flex gap-1">
-                                <Input size="small" value={editing.value} onChange={(event) => setEditing({ ...editing, value: event.target.value })} />
-                                <Button size="small" type="text" disabled={busy || !editing.value.trim()} onClick={() => void onEdit(item, editing.value).then((ok) => ok && setEditing(null))}>
-                                    保存
-                                </Button>
-                            </div>
-                        ) : (
-                            <p className="line-clamp-2 whitespace-pre-wrap break-words">{item.prompt}</p>
-                        )}
-                        <div className="mt-1 flex gap-1">
-                            <Button size="small" type="text" disabled={busy} onClick={() => setEditing({ id: item.id, value: item.prompt })}>
-                                编辑
-                            </Button>
-                            <Button size="small" type="text" disabled={busy} onClick={() => void onPromote(item)}>
-                                插话
-                            </Button>
-                            <Button size="small" type="text" danger disabled={busy} onClick={() => void onRemove(item)}>
-                                移除
-                            </Button>
-                        </div>
-                    </div>
-                ))}
-            </div>
-        </div>
-    );
-}
-
 export function AgentPanel({
     userId,
     context,
@@ -321,6 +254,8 @@ export function AgentPanel({
     const reducedMotion = useReducedMotion();
     const appearance = useAppearanceStore((state) => state.appearance.canvas) || DEFAULT_CANVAS_APPEARANCE;
     const [view, setView] = useState<PanelView>("chat");
+    const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false);
+    const sessionNarrow = useAgentSessionDrawerNarrow();
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
     const [stopping, setStopping] = useState(false);
@@ -335,7 +270,7 @@ export function AgentPanel({
     const [skillsOpen, setSkillsOpen] = useState(false);
     const [episodeId, setEpisodeId] = useState(context.target?.dramaEpisodeId || "");
     const [maxCredits, setMaxCredits] = useState(20);
-    const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>(capabilities.permissionModes.includes("auto") ? "auto" : capabilities.permissionModes[0] || "read_only");
+    const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>(capabilities.permissionModes.includes("auto") ? "auto" : capabilities.permissionModes[0] || "request_approval");
     const [approvalReason, setApprovalReason] = useState("");
     const [approvalMediaSettings, setApprovalMediaSettings] = useState<NonNullable<AgentApprovalDecision["mediaSettings"]>>();
     const [approvalBusy, setApprovalBusy] = useState(false);
@@ -431,7 +366,7 @@ export function AgentPanel({
     }, [controller, reasoningSupported, state.reasoningMode]);
 
     useEffect(() => {
-        if (!capabilities.permissionModes.includes(permissionMode)) setPermissionMode(capabilities.permissionModes[0] || "read_only");
+        if (!capabilities.permissionModes.includes(permissionMode)) setPermissionMode(capabilities.permissionModes[0] || "request_approval");
     }, [capabilities.permissionModes, permissionMode]);
 
     useEffect(() => {
@@ -797,6 +732,7 @@ export function AgentPanel({
     useEffect(() => {
         if (!open) {
             setSkillsOpen(false);
+            setSessionDrawerOpen(false);
             panelLayout.cancelGesture(panelRef.current!);
             const focused = document.activeElement;
             if (focused instanceof HTMLElement && panelRef.current?.contains(focused)) focused.blur();
@@ -864,6 +800,11 @@ export function AgentPanel({
     const openConversation = (record: AgentConversationRecord) => {
         setView("chat");
         void controller?.openConversation(record.id);
+    };
+
+    const toggleSessionPin = (id: string) => {
+        const record = state.conversations.find((item) => item.id === id);
+        if (record) controller?.setConversationPinned(id, !conversationPinned(record));
     };
 
     const exportDebug = async () => {
@@ -936,7 +877,7 @@ export function AgentPanel({
                 <AgentMessageQueueList
                     key={state.activeConversationId}
                     queue={state.queue}
-                    error={state.error}
+                    error={state.queueError}
                     busy={sending || state.busy}
                     onEdit={(item, prompt) => controller?.editQueued(item, prompt) || Promise.resolve(false)}
                     onPromote={(item) => controller?.interjectQueued(item) || Promise.resolve(false)}
@@ -956,8 +897,20 @@ export function AgentPanel({
         ) : null;
 
     const chat = (
-        <motion.div key="chat" className="flex min-h-0 flex-1 flex-col" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
-            <AgentPanelHeader
+        <motion.div key="chat" className="relative flex min-h-0 flex-1" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+            {sessionNarrow ? null : (
+                <AgentSessionSidebar
+                    conversations={state.conversations}
+                    activeConversationId={state.activeConversationId}
+                    theme={theme}
+                    onNew={newConversation}
+                    onOpen={openConversation}
+                    onDelete={(id) => void controller?.archiveConversation(id)}
+                    onTogglePin={toggleSessionPin}
+                />
+            )}
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <AgentPanelHeader
                 theme={theme}
                 title={config.title}
                 hasMessages={state.messages.length > 0}
@@ -965,6 +918,7 @@ export function AgentPanel({
                 statusColor={statusColor}
                 onNew={newConversation}
                 onHistory={() => setView("history")}
+                onMenu={sessionNarrow ? () => setSessionDrawerOpen(true) : undefined}
                 exporting={exporting}
                 onExport={() => void exportDebug()}
                 onSettings={() => setView("settings")}
@@ -1106,6 +1060,23 @@ export function AgentPanel({
                     />
                 }
             />
+            </div>
+            {sessionNarrow ? (
+                <AgentSessionDrawer
+                    open={sessionDrawerOpen}
+                    conversations={state.conversations}
+                    activeConversationId={state.activeConversationId}
+                    theme={theme}
+                    onClose={() => setSessionDrawerOpen(false)}
+                    onNew={newConversation}
+                    onOpen={(conversation) => {
+                        openConversation(conversation);
+                        setSessionDrawerOpen(false);
+                    }}
+                    onDelete={(id) => void controller?.archiveConversation(id)}
+                    onTogglePin={toggleSessionPin}
+                />
+            ) : null}
         </motion.div>
     );
 

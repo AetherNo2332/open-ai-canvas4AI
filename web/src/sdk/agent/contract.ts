@@ -1,7 +1,7 @@
 /** Agent wire contracts. No UI state, browser globals or generation requests. */
 export const AGENT_CONTRACT_VERSION = "agent-sdk/v1" as const;
 export type AgentBusinessScope = { type: string; id: string };
-export type AgentPermissionMode = "read_only" | "auto" | "request_approval";
+export type AgentPermissionMode = "auto" | "request_approval";
 export type AgentCanvasScope = { type: "canvas"; id: string };
 export type AgentPlatformScope = { type: "platform"; id: "self" };
 export type AgentRunRequestBase = {

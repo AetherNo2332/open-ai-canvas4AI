@@ -17,6 +17,7 @@ import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-refer
 import { useAgentPanelDock } from "../use-agent-panel-dock";
 import { CanvasAgentSubagentSettings } from "./canvas-agent-subagent-settings";
 import { CanvasAgentSubagentActivity } from "./canvas-agent-subagent-activity";
+import { CanvasAgentRulesSettings } from "../canvas-agent-rules-settings";
 
 const EMPTY_REFERENCES: NonNullable<AgentPanelBindings["references"]> = [];
 const EMPTY_IDS: string[] = [];
@@ -181,6 +182,7 @@ function useCanvasAgentBindings({ capabilities, busy, runId }: { capabilities: A
         },
         settingsExtension: (
             <>
+                {canvasId ? <CanvasAgentRulesSettings canvasId={canvasId} /> : null}
                 <CanvasAgentSubagentSettings
                     available={subagentsAvailable}
                     policy={subagentPolicy}
@@ -253,8 +255,9 @@ export const canvasAgentPanelAdapter: AgentPanelAdapter = {
         ...(selection.storyboardDisabled ? { storyboardDisabled: true } : {}),
         budget: {
             maxCredits: selection.maxCredits ?? 200,
-            maxGenerationTasks: capabilities.writeTools && selection.permissionMode !== "read_only" ? 4 : 0,
-            maxVideoSeconds: capabilities.writeTools && selection.permissionMode !== "read_only" ? 60 : 0,
+            // 只读性由冻结目录的 writeTools 承载（read_only 权限态已简化掉）。
+            maxGenerationTasks: capabilities.writeTools ? 4 : 0,
+            maxVideoSeconds: capabilities.writeTools ? 60 : 0,
         },
         idempotencyKey,
     }),

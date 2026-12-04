@@ -49,11 +49,31 @@ type CloudAgentRequest struct {
 	MemoryMode string `json:"memoryMode,omitempty"`
 	// WebSearchEnabled is server-derived; no provider credentials enter the run.
 	WebSearchEnabled bool     `json:"webSearchEnabled,omitempty"`
-	PermissionMode   string   `json:"permissionMode"`
-	SkillIDs         []string `json:"skillIds,omitempty"`
+	PermissionMode string `json:"permissionMode"`
+	// readOnlyProfile 是服务端从 Agent 配置冻结的内部只读态：它不是权限模式枚举值，
+	// 不进 wire / 指纹 / 缓存键；建 run 时由 definition.ReadOnly 写入，
+	// cloudAgentDecode 时从冻结目录重建。只读行为的所有判据都取这一态。
+	readOnlyProfile bool `json:"-"`
+	SkillIDs        []string `json:"skillIds,omitempty"`
 	ContextScope     []string `json:"contextScope"`
 	FocusNodeIDs     []string `json:"focusNodeIds,omitempty"`
-	Budget           struct {
+	// SkillMountChange 是续轮"挂载技能集合发生变化"的显式事件，是续轮补预读的唯一入口；
+	// 首轮不承认（建 run 入口会拒绝）。见 cloud_agent_prewarm.go。
+	SkillMountChange *CloudAgentSkillMountChange `json:"skillMountChange,omitempty"`
+	// Prewarm 是创建方指定的首轮预执行程序（一段 canvas 只读命令），结果在首条模型
+	// 请求前由服务端执行并注入首轮上下文；续轮在 CreateCloudAgentRun 入口清空。
+	Prewarm CloudAgentPrewarmProgram `json:"prewarm,omitempty"`
+	// PrewarmItems 是服务端派生的内部只读预执行项（聚焦节点正文、nodeTypes 能力卡），
+	// 不进 wire、不进指纹，由建 run 路径派生。
+	PrewarmItems []CloudAgentPrewarmTool `json:"-"`
+	// TaskProfile / PresetTools / PresetSkills / PresetNote 是技能配方裁剪的冻结面：
+	// TaskProfile 按名在挂载技能里查配方，PresetTools 冻结扩展域工具声明，
+	// 声明随 scope declared 进 registry definitions，裁剪后仅暴露"基础集 ∪ 声明"。
+	TaskProfile  string   `json:"taskProfile,omitempty"`
+	PresetTools  []string `json:"presetTools,omitempty"`
+	PresetSkills []string `json:"presetSkills,omitempty"`
+	PresetNote   string   `json:"presetNote,omitempty"`
+	Budget       struct {
 		MaxCredits         float64 `json:"maxCredits"`
 		MaxGenerationTasks int     `json:"maxGenerationTasks,omitempty"`
 		MaxVideoSeconds    int     `json:"maxVideoSeconds,omitempty"`
@@ -561,7 +581,7 @@ func cloudAgentCanvasSummary(canvas *model.CanvasProject, focusNodeIDs ...string
 		if node.Type == "text" && node.Metadata.WorkflowKind == "character" {
 			item["kind"] = "character"
 		}
-		if _, known := canvasCapabilityRegistry.ResolveNode(node.Type, node.Metadata.WorkflowKind); !known {
+		if _, known := canvasCapabilityRegistry.AgentResolveNode(node.Type, node.Metadata.WorkflowKind); !known {
 			item["agentSupported"] = false
 		}
 		nodes = append(nodes, item)

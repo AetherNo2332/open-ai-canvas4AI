@@ -175,6 +175,33 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /agent/canvas-cli/execute:
+    post:
+      tags: [agent]
+      summary: 执行一条 canvas 调试 CLI 命令或工具调用（复用 Agent 会话身份与审批闸门）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [canvasId, command]
+              properties:
+                canvasId:
+                  type: string
+                command:
+                  type: string
+                  maxLength: 16000
+                sessionId:
+                  type: string
+                  description: 首次留空由服务端建立轻量 CLI 会话；续接/审批后回传同一 ID
+      responses:
+        "200":
+          description: data 含 sessionId、receipt、status；receipt 为 canonical tool message 原文
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /agent/quote:
     post:
       tags: [ecommerce-agent]
@@ -3982,38 +4009,6 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
-  /agent/settings:
-    get:
-      tags: [agent]
-      summary: 读取当前账户的 Agent 自定义系统提示词与 revision
-      responses:
-        "200": {$ref: "#/components/responses/Envelope"}
-        "401": {$ref: "#/components/responses/Error"}
-    patch:
-      tags: [agent]
-      summary: 保存账户级 Agent 系统提示词，空字符串恢复默认
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [systemPrompt, revision]
-              properties:
-                systemPrompt:
-                  type: string
-                  maxLength: 12000
-                  description: 保存历史账户设置。新隔离运行不自动注入这段正文
-                revision:
-                  type: integer
-                  minimum: 0
-                  description: 首次保存为 0，后续使用读取结果中的 revision
-      responses:
-        "200": {$ref: "#/components/responses/Envelope"}
-        "400": {$ref: "#/components/responses/Error"}
-        "401": {$ref: "#/components/responses/Error"}
-        "409": {$ref: "#/components/responses/Error"}
   /agent/settings/shared-preferences:
     get:
       tags: [agent]
@@ -4703,7 +4698,7 @@ paths:
               properties:
                 permissionMode:
                   type: string
-                  enum: [read_only, request_approval, auto]
+                  enum: [request_approval, auto]
                 requestId:
                   type: string
                   maxLength: 160
@@ -6963,18 +6958,13 @@ components:
           }
     AgentCanvasUndoReceipt:
       type: object
-      required: [runId, canvasId, stepId, expectedSnapshotHash]
+      required: [runId, canvasId, stepId, expectedRevision]
       properties:
         runId: { type: string, description: 产生本次画布变更的原运行ID }
         canvasId: { type: string, description: 产生本次变更的画布 }
         stepId: { type: string }
-        expectedSnapshotHash:
-          {
-            type: string,
-            minLength: 64,
-            maxLength: 64,
-            pattern: "^[0-9a-fA-F]{64}$",
-          }
+        expectedRevision:
+          { type: integer, format: int64, minimum: 1, description: 服务端读取到的当前画布修订号；撤销按此做 CAS }
     AgentCanvasUpdatedPayload:
       type: object
       required: [canvasId, operation, callId]
@@ -6991,25 +6981,6 @@ components:
           allOf:
             - $ref: "#/components/schemas/AgentCanvasUndoReceipt"
           description: 仅有完整快照的未提交收费普通写入携带；不能替代服务端最新变更和完整哈希校验
-    AgentProfileRequest:
-      type: object
-      additionalProperties: false
-      required: [scope, content, revision]
-      properties:
-        scope:
-          type: string
-          enum: [user, project, canvas]
-        projectId:
-          type: string
-        canvasId:
-          type: string
-        content:
-          type: string
-          description: 常驻偏好文档，最多 12000 个 Unicode 字符；不能授权节点、工具、预算或绕过审批
-        revision:
-          type: integer
-          minimum: 0
-          description: 待更新层的数字 revision；首次创建为 0
     CloudAgentRequest:
       type: object
       additionalProperties: false
@@ -7045,7 +7016,7 @@ components:
           type: string
         permissionMode:
           type: string
-          enum: [read_only, request_approval, auto]
+          enum: [request_approval, auto]
         subagentEnabled:
           type: boolean
         subagentWriteEnabled:

@@ -39,26 +39,20 @@ type CloudAgentPermissionResult struct {
 }
 
 func cloudAgentValidPermissionMode(mode string) bool {
-	return mode == "read_only" || mode == "request_approval" || mode == "auto"
+	return mode == "request_approval" || mode == "auto"
 }
 
 func cloudAgentPermissionLabel(mode string) string {
-	switch mode {
-	case "read_only":
-		return "只读"
-	case "request_approval":
+	if mode == "request_approval" {
 		return "请求审批"
-	default:
-		return "自动执行"
 	}
+	return "自动执行"
 }
 
 // cloudAgentPermissionNoticeText 是注入给模型的系统通知正文。它是事实，不是用户的新任务。
 func cloudAgentPermissionNoticeText(from, to string) string {
 	prefix := "[系统通知] 用户已把执行权限从「" + cloudAgentPermissionLabel(from) + "」改为「" + cloudAgentPermissionLabel(to) + "」"
 	switch to {
-	case "read_only":
-		return prefix + "：从现在起不能写入画布或生成，已提交的任务不受影响。这不是新的任务要求。"
 	case "request_approval":
 		return prefix + "：本轮已获准的写入和生成仍需用户审批；新增工具须开启新一轮。这不是新的任务要求。"
 	default:
@@ -152,9 +146,6 @@ func (s *Service) ChangeCloudAgentPermission(userID, id, mode, requestID string)
 		}
 		if !cloudAgentAcceptsInterjection(run.Status) {
 			return nil, &kernel.AppError{Status: 409, Code: 409, Reason: kernel.ReasonAgentRunFinished, Message: "本轮已经结束，权限将用于下一轮"}
-		}
-		if state.Subagent != nil {
-			return nil, &kernel.AppError{Status: 409, Code: 409, Reason: kernel.ReasonAgentSubagentPermissionFixed, Message: "子代理权限在 spawn 时定型，不能切换执行权限"}
 		}
 		from := state.Request.PermissionMode
 		if from == mode {

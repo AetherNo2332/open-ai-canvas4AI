@@ -92,7 +92,7 @@ func (s *Service) agentConversationBinding(userID string, selector AgentConversa
 	if err != nil {
 		return binding, err
 	}
-	req := CloudAgentRequest{Scope: &scope, PermissionMode: "read_only"}
+	req := CloudAgentRequest{Scope: &scope, PermissionMode: "request_approval", readOnlyProfile: definition.ReadOnly}
 	if scope.Type == "canvas" {
 		req.CanvasID = scope.ID
 	}

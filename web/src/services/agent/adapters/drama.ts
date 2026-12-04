@@ -11,7 +11,7 @@ export const dramaAgentPanelAdapter: AgentPanelAdapter = {
             canvasId: "",
             dramaEpisodeId: episodeId,
             prompt,
-            permissionMode: "read_only",
+            permissionMode: "request_approval",
             contextScope: [],
             reasoningMode: selection.reasoningMode,
             ...(selection.model ? { model: selection.model } : {}),

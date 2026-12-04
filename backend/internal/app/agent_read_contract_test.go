@@ -32,7 +32,7 @@ func TestAgentReadIsSkillOnlyAcrossBusinesses(t *testing.T) {
 				t.Fatal(err)
 			}
 			definition := registry.latest[item.definition.ID]
-			request := CloudAgentRequest{PermissionMode: "read_only", Scope: &AgentBusinessScope{Type: item.business, ID: "scope"}}
+			request := CloudAgentRequest{PermissionMode: "request_approval", Scope: &AgentBusinessScope{Type: item.business, ID: "scope"}}
 			for _, admission := range []struct {
 				hasSkills bool
 				want      bool
@@ -138,9 +138,9 @@ func TestAgentToolCatalogMatchesFrontendNames(t *testing.T) {
 		want     []string
 		absent   []string
 	}{
-		{"canvas", CloudAgentRequest{PermissionMode: "read_only", ContextScope: []string{"canvas"}, VisionEnabled: true},
+		{"canvas", CloudAgentRequest{PermissionMode: "request_approval", ContextScope: []string{"canvas"}, VisionEnabled: true},
 			[]string{"canvas_read_content", "canvas_inspect_image"}, []string{"drama_read_episode", "read"}},
-		{"drama", CloudAgentRequest{PermissionMode: "read_only", Scope: &AgentBusinessScope{Type: "drama", ID: "catalog-drama"}},
+		{"drama", CloudAgentRequest{PermissionMode: "request_approval", Scope: &AgentBusinessScope{Type: "drama", ID: "catalog-drama"}},
 			[]string{"drama_read_episode"}, []string{"canvas_read_content", "canvas_inspect_image", "read"}},
 	} {
 		definition, err := service.ResolveAgentDefinition(item.business, "")

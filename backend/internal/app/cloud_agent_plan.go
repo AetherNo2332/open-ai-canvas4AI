@@ -1,9 +1,12 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 )
 
@@ -64,7 +67,7 @@ func attachCloudAgentPlan(canonical *canonicalAgentRequest, plan []cloudAgentPla
 }
 
 func cloudAgentPlanRequiresFirstApproval(state *cloudAgentRuntime, call cloudAgentCall) bool {
-	if state == nil || state.Approval != nil || len(state.Plan) != 0 || state.Request.PermissionMode != "request_approval" {
+	if state == nil || state.Approval != nil || len(state.Plan) != 0 || state.Request.readOnlyProfile || state.Request.PermissionMode != "request_approval" {
 		return false
 	}
 	_, ok := cloudAgentPlanApprovalPreview(call)
@@ -128,6 +131,38 @@ func cloudAgentApplyPlanUpdate(state *cloudAgentRuntime, call cloudAgentCall) (a
 	return map[string]any{"items": args.Items, "pendingTitles": cloudAgentPendingPlanItems(args.Items)}, nil
 }
 
+const (
+	cloudAgentAskUserMaxOptions      = 6
+	cloudAgentAskUserMinOptions      = 2
+	cloudAgentAskUserMaxFields       = 16
+	cloudAgentAskUserMaxFieldOptions = 8
+	// cloudAgentAskUserMaxRounds 是对话层确认点的轮次上限：超出后强制走安全默认，
+	// 防止同一个决策点被反复问到耗尽本轮预算。
+	cloudAgentAskUserMaxRounds = 2
+)
+
+type cloudAgentAskUserFieldOption struct {
+	Label       string `json:"label"`
+	Detail      string `json:"detail"`
+	Recommended bool   `json:"recommended"`
+}
+
+type cloudAgentAskUserField struct {
+	ID          string                         `json:"id"`
+	Title       string                         `json:"title"`
+	Type        string                         `json:"type"`
+	Required    bool                           `json:"required"`
+	AllowCustom bool                           `json:"allowCustom"`
+	Section     string                         `json:"section"`
+	Default     json.RawMessage                `json:"defaultValue"`
+	Placeholder string                         `json:"placeholder"`
+	Options     []cloudAgentAskUserFieldOption `json:"options"`
+}
+
+// cloudAgentAskUser 支持两种载荷：单问选择（question + options）与脚本化多轮字段问询
+// （question + fields，外加 round / previousQuestionIds 声明轮次）。两种载荷共用同一个
+// 工具名与 schema，不需要在模型可见面重复登记。questionId 由候选与字段定义稳定派生，
+// 模型无需自己传；措辞改写不会改变确认点身份。
 func cloudAgentAskUser(call cloudAgentCall) (any, error) {
 	var args struct {
 		Question string `json:"question"`
@@ -135,7 +170,12 @@ func cloudAgentAskUser(call cloudAgentCall) (any, error) {
 			Label  string `json:"label"`
 			Detail string `json:"detail"`
 		} `json:"options"`
-		AllowFreeform *bool `json:"allowFreeform"`
+		Fields              []cloudAgentAskUserField `json:"fields"`
+		AllowFreeform       *bool                    `json:"allowFreeform"`
+		Round               int                      `json:"round"`
+		MaxRounds           int                      `json:"maxRounds"`
+		PreviousQuestionIDs []string                 `json:"previousQuestionIds"`
+		RecordDecision      bool                     `json:"recordDecision"`
 	}
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
 		return nil, BadAuthRequest("工具参数必须是只含支持字段的JSON对象")
@@ -156,22 +196,181 @@ func cloudAgentAskUser(call cloudAgentCall) (any, error) {
 		}
 		options = append(options, entry)
 	}
-	if len(options) < 2 {
-		return nil, BadAuthRequest("ask_user 至少要给 2 个候选项；若你自己能定，直接做完继续，不要问")
+	if len(options) > cloudAgentAskUserMaxOptions {
+		options = options[:cloudAgentAskUserMaxOptions]
 	}
-	if len(options) > 6 {
-		options = options[:6]
+	fields, err := cloudAgentAskUserFields(args.Fields)
+	if err != nil {
+		return nil, err
+	}
+	if len(fields) == 0 && len(options) < cloudAgentAskUserMinOptions {
+		return nil, BadAuthRequest("ask_user 至少要给 2 个候选项，或给至少 1 个 field 组成表单；若你自己能定，直接做完继续，不要问")
 	}
 	allowFreeform := true
 	if args.AllowFreeform != nil {
 		allowFreeform = *args.AllowFreeform
 	}
-	return map[string]any{
+
+	fingerprint := cloudAgentAskUserFingerprint(options, fields)
+	questionID := cloudAgentAskUserQuestionID(fingerprint)
+	currentRound := args.Round
+	if currentRound < 1 {
+		currentRound = 1
+	}
+	maxRounds := args.MaxRounds
+	if maxRounds < 1 || maxRounds > cloudAgentAskUserMaxRounds {
+		maxRounds = cloudAgentAskUserMaxRounds
+	}
+	duplicate := false
+	for _, previous := range args.PreviousQuestionIDs {
+		if previous == questionID {
+			duplicate = true
+			break
+		}
+	}
+
+	payload := map[string]any{
 		"phase":         "question",
+		"kind":          "choice",
 		"question":      truncateRunes(question, 400),
 		"options":       options,
+		"questionId":    questionID,
+		"round":         currentRound,
+		"maxRounds":     maxRounds,
 		"allowFreeform": allowFreeform,
-	}, nil
+	}
+	if len(fields) > 0 {
+		payload["kind"] = "form"
+		payload["fields"] = fields
+		if args.RecordDecision {
+			payload["recordDecision"] = true
+		}
+	}
+	if duplicate || currentRound > maxRounds {
+		payload["phase"] = "defaulted"
+		payload["defaulted"] = true
+		payload["reason"] = "repeated_confirmation_point"
+		if currentRound > maxRounds {
+			payload["reason"] = "confirmation_round_limit"
+		}
+		payload["text"] = "确认次数已达到上限或确认点已重复。请使用安全默认方案继续，不要再次询问；最终回复中列出采用的默认假设。"
+		return payload, nil
+	}
+	return payload, nil
+}
+
+// cloudAgentAskUserFields 把 JSON 表单字段映射成载荷的 fields[]。字段恒带
+// id/title/type/required/allowCustom；section/defaultValue/placeholder/options 有值才带。
+func cloudAgentAskUserFields(fields []cloudAgentAskUserField) ([]map[string]any, error) {
+	if len(fields) > cloudAgentAskUserMaxFields {
+		return nil, cloudAgentFieldError("fields", "item_count", fmt.Sprintf("表单字段最多 %d 个，请合并相关项", cloudAgentAskUserMaxFields))
+	}
+	result := make([]map[string]any, 0, len(fields))
+	for _, field := range fields {
+		if len(field.Options) > cloudAgentAskUserMaxFieldOptions {
+			return nil, cloudAgentFieldError("fields.options", "item_count", fmt.Sprintf("单个字段的候选项最多 %d 个", cloudAgentAskUserMaxFieldOptions))
+		}
+		id, title := strings.TrimSpace(field.ID), strings.TrimSpace(field.Title)
+		if id == "" || title == "" {
+			continue
+		}
+		typ := strings.ToLower(strings.TrimSpace(field.Type))
+		if !slices.Contains([]string{"segmented", "single_select", "multi_select", "textarea", "text"}, typ) {
+			return nil, cloudAgentFieldError("fields.type", "invalid_value", "字段 type 只能是 segmented、single_select、multi_select、textarea 或 text")
+		}
+		entry := map[string]any{
+			"id":          truncateRunes(id, 80),
+			"title":       truncateRunes(title, 80),
+			"type":        typ,
+			"required":    field.Required,
+			"allowCustom": field.AllowCustom,
+		}
+		if section := strings.TrimSpace(field.Section); section != "" {
+			entry["section"] = truncateRunes(section, 40)
+		}
+		if defaultValue, ok := cloudAgentAskUserFieldDefault(field.Default); ok {
+			entry["defaultValue"] = defaultValue
+		}
+		if placeholder := strings.TrimSpace(field.Placeholder); placeholder != "" {
+			entry["placeholder"] = truncateRunes(placeholder, 200)
+		}
+		options := make([]map[string]any, 0, len(field.Options))
+		for _, choice := range field.Options {
+			label := strings.TrimSpace(choice.Label)
+			if label == "" {
+				continue
+			}
+			option := map[string]any{"label": truncateRunes(label, 100), "recommended": choice.Recommended}
+			if detail := strings.TrimSpace(choice.Detail); detail != "" {
+				option["detail"] = truncateRunes(detail, 180)
+			}
+			options = append(options, option)
+		}
+		if len(options) > 0 {
+			entry["options"] = options
+		}
+		result = append(result, entry)
+	}
+	return result, nil
+}
+
+// cloudAgentAskUserFieldDefault 兼容字符串与字符串数组两种默认值写法，空值不进载荷。
+func cloudAgentAskUserFieldDefault(raw json.RawMessage) (any, bool) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, false
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		value := strings.TrimSpace(single)
+		if value == "" {
+			return nil, false
+		}
+		return truncateRunes(value, 200), true
+	}
+	var many []string
+	if err := json.Unmarshal(raw, &many); err == nil {
+		values := make([]string, 0, len(many))
+		for _, item := range many {
+			if value := strings.TrimSpace(item); value != "" {
+				values = append(values, truncateRunes(value, 200))
+			}
+		}
+		switch len(values) {
+		case 0:
+			return nil, false
+		case 1:
+			return values[0], true
+		default:
+			return values, true
+		}
+	}
+	return nil, false
+}
+
+// cloudAgentAskUserFingerprint 由候选项与字段定义（而非问题措辞）派生确认点身份，
+// 无害的改写不会重复消耗确认轮次。
+func cloudAgentAskUserFingerprint(options []map[string]any, fields []map[string]any) string {
+	parts := make([]string, 0, len(options)+len(fields))
+	for _, option := range options {
+		label := strings.ToLower(strings.Join(strings.Fields(stringValue(option["label"])), " "))
+		detail := strings.ToLower(strings.Join(strings.Fields(stringValue(option["detail"])), " "))
+		parts = append(parts, "option\x00"+label+"\x00"+detail)
+	}
+	for _, field := range fields {
+		id := strings.ToLower(strings.Join(strings.Fields(stringValue(field["id"])), " "))
+		typ := strings.ToLower(strings.Join(strings.Fields(stringValue(field["type"])), " "))
+		parts = append(parts, "field\x00"+id+"\x00"+typ+"\x00"+stringValue(field["defaultValue"]))
+	}
+	sort.Strings(parts)
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+func cloudAgentAskUserQuestionID(fingerprint string) string {
+	if len(fingerprint) < 24 {
+		return fingerprint
+	}
+	return "q-" + fingerprint[:24]
 }
 
 // skipRemainingCloudAgentCalls 结束本批剩余调用（ask_user / finish_run 之后本轮不再继续执行）。

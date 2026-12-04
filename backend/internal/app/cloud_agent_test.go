@@ -16,7 +16,7 @@ import (
 )
 
 func agentTestRequest() CloudAgentRequest {
-	req := CloudAgentRequest{CanvasID: "agent-canvas", Prompt: "分析剧情", Model: "text-test", ChannelID: "channel", ChannelModelKey: "text-test", PermissionMode: "read_only", ContextScope: []string{"canvas"}, IdempotencyKey: "agent-test-key"}
+	req := CloudAgentRequest{CanvasID: "agent-canvas", Prompt: "分析剧情", Model: "text-test", ChannelID: "channel", ChannelModelKey: "text-test", PermissionMode: "request_approval", ContextScope: []string{"canvas"}, IdempotencyKey: "agent-test-key"}
 	req.Budget.MaxCredits = 1
 	return req
 }

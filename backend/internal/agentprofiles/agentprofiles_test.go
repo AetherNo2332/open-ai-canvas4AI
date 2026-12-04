@@ -178,10 +178,10 @@ func TestValidationFailures(t *testing.T) {
 		{
 			name: "readOnly with write permission mode",
 			files: fstest.MapFS{
-				"profiles/p.yaml":           {Data: []byte(strings.Replace(base, "modes: [read_only]", "modes: [read_only, auto]", 1))},
+				"profiles/p.yaml":           {Data: []byte(strings.Replace(base, "modes: [request_approval]", "modes: [request_approval, auto]", 1))},
 				"fragments/core-runtime.md": {Data: []byte("# core\n")},
 			},
-			wantErr: "readOnly profile must only allow read_only mode",
+			wantErr: "readOnly profile must only allow request_approval mode",
 		},
 		{
 			name: "unknown YAML field rejected strictly",
@@ -244,8 +244,8 @@ prompts:
     includeSharedPreferences: true
     includeExecutionSnapshot: true
 permissions:
-  modes: [read_only]
-  defaultMode: read_only
+  modes: [request_approval]
+  defaultMode: request_approval
   memoryPolicy: "off"
   interactionPolicy: ask_user
 budgets:

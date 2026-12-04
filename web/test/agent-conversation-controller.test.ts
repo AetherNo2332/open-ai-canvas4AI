@@ -655,6 +655,174 @@ describe("AgentConversationController", () => {
     });
 });
 
+describe("queue recovery and display", () => {
+    test("a send that lands in the queue does not leave an optimistic bubble", async () => {
+        const parent = run({ id: "run-parent", status: "running", conversationId: "conversation-1" });
+        const memory = memoryStore({ version: 2, activeId: "local-1", conversations: [savedConversation("local-1", parent)] });
+        const queued = { id: "queued-1", conversationId: "conversation-1", mode: "queue" as const, sequence: 1, revision: 1, prompt: "继续", status: "queued" as const, createdAt: "", updatedAt: "" };
+        const client = fakeClient({
+            async listConversationRuns() {
+                return { items: [parent] };
+            },
+            async getRun(id: string) {
+                return { run: id === parent.id ? parent : run({ id }) };
+            },
+            async sendMessage() {
+                return { conversationId: "conversation-1", messageId: "queued-1", delivery: "queued" as const };
+            },
+            async getConversationQueue() {
+                return { conversationId: "conversation-1", latestRunId: "run-parent", revision: 2, paused: false, items: [queued] };
+            },
+        });
+        const controller = new AgentConversationController({ identity, client, store: memory.store });
+        try {
+            await controller.hydrate();
+            expect(controller.getSnapshot().run?.id).toBe("run-parent");
+            expect(await controller.submit({ request: request("继续") })).toBe(true);
+            const state = controller.getSnapshot();
+            expect(state.messages.some((message) => message.role === "user")).toBe(false);
+            expect(state.queue?.items.map((item) => item.id)).toEqual(["queued-1"]);
+            const saved = memory.documents.get(memory.scopeKey);
+            expect(saved?.conversations.find((record) => record.id === "local-1")?.messages.some((message) => message.role === "user")).toBe(false);
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    test("queue fetch failures use queueError and clear after a successful refresh", async () => {
+        const done = run({ id: "run-1", status: "completed", conversationId: "conversation-1" });
+        const memory = memoryStore({ version: 2, activeId: "local-1", conversations: [savedConversation("local-1", done)] });
+        let fail = true;
+        let calls = 0;
+        const client = fakeClient({
+            async listConversationRuns() {
+                return { items: [done] };
+            },
+            async getRun() {
+                return { run: done };
+            },
+            async getConversationQueue() {
+                calls += 1;
+                if (fail) throw new Error("待发读取失败");
+                return { conversationId: "conversation-1", latestRunId: "run-1", revision: 1, paused: false, items: [] };
+            },
+        });
+        const controller = new AgentConversationController({ identity, client, store: memory.store });
+        try {
+            await controller.hydrate();
+            expect(controller.getSnapshot().queueError).toBe("待发读取失败");
+            expect(controller.getSnapshot().error).toBe("");
+            fail = false;
+            await controller.refreshQueue();
+            expect(controller.getSnapshot().queueError).toBe("");
+            expect(calls).toBeGreaterThanOrEqual(2);
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    test("cancelRun refreshes the queue instead of waiting for the SSE frame", async () => {
+        const active = run({ id: "run-1", status: "running", conversationId: "conversation-1" });
+        const memory = memoryStore({ version: 2, activeId: "local-1", conversations: [savedConversation("local-1", active)] });
+        let queueCalls = 0;
+        const client = fakeClient({
+            async listConversationRuns() {
+                return { items: [active] };
+            },
+            async getRun(id: string) {
+                return { run: run({ id, status: "cancelled" }) };
+            },
+            async cancelRun() {
+                return { accepted: true };
+            },
+            async getConversationQueue() {
+                queueCalls += 1;
+                return { conversationId: "conversation-1", latestRunId: "run-1", revision: 5, paused: false, items: [] };
+            },
+        });
+        const controller = new AgentConversationController({ identity, client, store: memory.store });
+        try {
+            await controller.hydrate();
+            const before = queueCalls;
+            expect(await controller.cancelRun()).toBe(true);
+            expect(queueCalls).toBeGreaterThan(before);
+            expect(controller.getSnapshot().queue?.revision).toBe(5);
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    test("an idle conversation with queued messages polls and reconnects to the dispatched run", async () => {
+        const done = run({ id: "run-1", status: "completed", conversationId: "conversation-1" });
+        const running = run({ id: "run-2", status: "running", conversationId: "conversation-1" });
+        const memory = memoryStore({ version: 2, activeId: "local-1", conversations: [savedConversation("local-1", done)] });
+        const queued = { id: "queued-1", conversationId: "conversation-1", mode: "queue" as const, sequence: 1, revision: 1, prompt: "排队中", status: "queued" as const, createdAt: "", updatedAt: "" };
+        let queueCalls = 0;
+        let historyCalls = 0;
+        const client = fakeClient({
+            async listConversationRuns() {
+                historyCalls += 1;
+                return { items: [historyCalls > 1 ? running : done] };
+            },
+            async getRun(id: string) {
+                return { run: id === running.id ? running : done };
+            },
+            async getConversationQueue() {
+                queueCalls += 1;
+                return queueCalls < 3
+                    ? { conversationId: "conversation-1", latestRunId: "run-1", revision: queueCalls + 1, paused: false, items: [queued] }
+                    : { conversationId: "conversation-1", latestRunId: "run-2", revision: 9, paused: false, items: [] };
+            },
+        });
+        const controller = new AgentConversationController({ identity, client, store: memory.store, queuePollIntervalMs: 10, queuePollMaxRounds: 5 });
+        try {
+            await controller.hydrate();
+            expect(controller.getSnapshot().queue?.items.length).toBe(1);
+            await new Promise((resolve) => setTimeout(resolve, 90));
+            expect(historyCalls).toBeGreaterThanOrEqual(2);
+            expect(controller.getSnapshot().run?.id).toBe("run-2");
+            const settled = queueCalls;
+            await new Promise((resolve) => setTimeout(resolve, 60));
+            expect(queueCalls).toBe(settled);
+        } finally {
+            controller.dispose();
+        }
+    });
+
+    test("a queue already dispatched before the completion refresh hands off to the new run", async () => {
+        const done = run({ id: "run-1", status: "completed", conversationId: "conversation-1" });
+        const running = run({ id: "run-2", status: "running", conversationId: "conversation-1" });
+        const memory = memoryStore({ version: 2, activeId: "local-1", conversations: [savedConversation("local-1", done)] });
+        const queued = { id: "queued-1", conversationId: "conversation-1", mode: "queue" as const, sequence: 1, revision: 1, prompt: "排队中", status: "queued" as const, createdAt: "", updatedAt: "" };
+        let queueCalls = 0;
+        let historyCalls = 0;
+        const client = fakeClient({
+            async listConversationRuns() {
+                historyCalls += 1;
+                return { items: [historyCalls > 1 ? running : done] };
+            },
+            async getRun(id: string) {
+                return { run: id === running.id ? running : done };
+            },
+            async getConversationQueue() {
+                queueCalls += 1;
+                return queueCalls === 1 ? { conversationId: "conversation-1", latestRunId: "run-1", revision: 1, paused: false, items: [queued] } : { conversationId: "conversation-1", latestRunId: "run-2", revision: 2, paused: false, items: [] };
+            },
+        });
+        const controller = new AgentConversationController({ identity, client, store: memory.store, queuePollIntervalMs: 10, queuePollMaxRounds: 5 });
+        try {
+            await controller.hydrate();
+            expect(controller.getSnapshot().run?.id).toBe("run-1");
+            await controller.refreshQueue();
+            await new Promise((resolve) => setTimeout(resolve, 80));
+            expect(historyCalls).toBeGreaterThanOrEqual(2);
+            expect(controller.getSnapshot().run?.id).toBe("run-2");
+        } finally {
+            controller.dispose();
+        }
+    });
+});
+
 describe("legacy canvas conversation migration", () => {
     test("preserves a full v1 conversation and nested run cursor", () => {
         const migrated = migrateLegacyCanvasConversationDocument(
@@ -683,6 +851,7 @@ describe("legacy canvas conversation migration", () => {
         );
         expect(migrated.version).toBe(2);
         expect(migrated.activeId).toBe("local-1");
+        expect(migrated.conversations[0].permissionMode).toBe("request_approval");
         expect(migrated.conversations[0].draft).toBe("未发送草稿");
         expect(migrated.conversations[0].messages[0].text).toBe("旧消息");
         expect(migrated.conversations[0].eventCursors?.["legacy-run"]).toBe(4);

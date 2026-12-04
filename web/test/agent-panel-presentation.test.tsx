@@ -30,6 +30,21 @@ test("pending messages expose their first preview and accessible actions without
     for (const label of ["编辑待发消息", "插队发送", "移除待发消息"]) expect(html).toContain(`aria-label="${label}"`);
 });
 
+test("queue items show the real failure reason instead of a generic placeholder", () => {
+    const queue: AgentMessageQueue = {
+        conversationId: "test",
+        canvasId: "test",
+        revision: 2,
+        paused: false,
+        latestRunId: "test",
+        items: [{ id: "1", conversationId: "test", canvasId: "test", sequence: 1, revision: 2, mode: "queue", status: "queued", prompt: "先补充第二场", error: "积分不足，请补充额度", createdAt: "", updatedAt: "" }],
+    };
+    const html = renderToStaticMarkup(<AgentMessageQueueList queue={queue} onEdit={async () => true} onPromote={async () => true} onRemove={async () => true} onResume={async () => true} onRetry={noop} />);
+    expect(html).toContain("积分不足，请补充额度");
+    expect(html).toContain('title="积分不足，请补充额度"');
+    expect(html).not.toContain("暂时无法发送");
+});
+
 test("Skills uses only an icon and active color while retaining its accessible count and dialog state", () => {
     const html = renderToStaticMarkup(
         <AgentPanelHeader
@@ -83,14 +98,13 @@ test("assistant template replacement treats names literally", () => {
 });
 
 test("permission modes have distinct icons, not just distinct colors", () => {
-    const icons = (["read_only", "request_approval", "auto"] as const).map((mode) => {
+    const icons = (["request_approval", "auto"] as const).map((mode) => {
         const Icon = agentPermissionVisual(mode).icon;
         return renderToStaticMarkup(<Icon />);
     });
-    expect(new Set(icons).size).toBe(3);
-    expect(icons[0]).toContain("lucide-lock-keyhole");
-    expect(icons[1]).toContain("lucide-shield-check");
-    expect(icons[2]).toContain("lucide-sparkles");
+    expect(new Set(icons).size).toBe(2);
+    expect(icons[0]).toContain("lucide-shield-check");
+    expect(icons[1]).toContain("lucide-sparkles");
 });
 
 test("cloud Agent starts in automatic approval mode", async () => {

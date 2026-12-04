@@ -19,9 +19,8 @@ func (s *Service) agentBusinessOwner(userID string, req CloudAgentRequest) (*mod
 }
 
 func (s *Service) authorizeAgentDefinition(definition AgentDefinition, userID string, req CloudAgentRequest) (*model.CanvasProject, error) {
-	if definition.ReadOnly && req.PermissionMode != "read_only" {
-		return nil, kernel.Forbidden("该 Agent 配置仅允许只读运行")
-	}
+	// 只读性由 definition.ReadOnly 冻结的工具目录承载，不占权限模式枚举；
+	// request_approval / auto 两态对只读配置都安全（目录内没有写工具）。
 	if !definition.AllowUserSkills && len(req.SkillIDs) > 0 {
 		return nil, kernel.Forbidden("该 Agent 配置不允许选择账户技能")
 	}

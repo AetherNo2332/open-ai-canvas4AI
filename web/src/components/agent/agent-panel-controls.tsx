@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { Button, Dropdown, Input, Popover } from "antd";
-import { Check, ChevronDown, LoaderCircle, LockKeyhole, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { ModelPicker } from "@/components/model-picker";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -13,7 +13,6 @@ import type { AgentApprovalSnapshot, AgentPermissionMode, AgentRunRequest } from
 import type { useEffectiveConfig } from "@/stores/use-config-store";
 
 const permissionOptions: Array<{ value: AgentPermissionMode; label: string; description: string; icon: typeof ShieldCheck; color: string }> = [
-    { value: "read_only", label: "只读", description: "只分析和建议", icon: LockKeyhole, color: "var(--primary)" },
     { value: "request_approval", label: "请求审批", description: "写入和生成前确认", icon: ShieldCheck, color: "var(--palette-status-warning)" },
     { value: "auto", label: "自动执行", description: "预算内执行已授权工具", icon: Sparkles, color: "var(--palette-status-success)" },
 ];
@@ -202,6 +201,16 @@ export function AgentContextRing({ usage }: { usage: AgentContextUsage }) {
                         </span>
                         <span>缓存命中率 {view.cacheHitRate === undefined ? "暂无数据" : `${Math.round(view.cacheHitRate * 1000) / 10}%`}</span>
                     </div>
+                    {view.breakdown.length ? (
+                        <ul className="agent-context-breakdown" aria-label="上下文用量分段">
+                            {view.breakdown.map((item) => (
+                                <li key={item.key}>
+                                    <span>{item.label}</span>
+                                    <strong>{item.tokens.toLocaleString("zh-CN")}</strong>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : null}
                     {view.lastCompaction ? <p className="agent-context-note">本轮已完成一次上下文压缩，下一次读数会刷新。</p> : null}
                 </div>
             }

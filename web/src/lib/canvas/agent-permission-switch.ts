@@ -34,7 +34,7 @@ export async function switchAgentPermission(next: AgentPermissionMode, previous:
     }
 }
 
-const LABELS: Record<AgentPermissionMode, string> = { read_only: "只读", request_approval: "请求审批", auto: "自动执行" };
+const LABELS: Record<AgentPermissionMode, string> = { request_approval: "请求审批", auto: "自动执行" };
 
 /** permission_changed 事件在时间线上的说明行。 */
 export function agentPermissionChangedText(from: unknown, to: unknown): string {
@@ -43,5 +43,5 @@ export function agentPermissionChangedText(from: unknown, to: unknown): string {
 }
 
 export function agentPermissionModeValue(value: unknown): AgentPermissionMode | null {
-    return value === "read_only" || value === "request_approval" || value === "auto" ? value : null;
+    return value === "request_approval" || value === "auto" ? value : null;
 }

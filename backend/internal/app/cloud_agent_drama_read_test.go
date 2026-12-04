@@ -31,7 +31,7 @@ func dramaReadFixture(t *testing.T) (*Service, *gorm.DB, AgentBusinessScope) {
 }
 
 func dramaReadState(scope AgentBusinessScope) cloudAgentRuntime {
-	return cloudAgentRuntime{Request: CloudAgentRequest{Scope: &scope, PermissionMode: "read_only"}}
+	return cloudAgentRuntime{Request: CloudAgentRequest{Scope: &scope, PermissionMode: "request_approval"}}
 }
 
 func dramaReadCall(t *testing.T, arguments string) cloudAgentCall {
@@ -263,7 +263,7 @@ func TestDramaReadEpisodeBudgetAndReplay(t *testing.T) {
 }
 
 func cloudAgentRequestForBusiness(scope AgentBusinessScope) CloudAgentRequest {
-	return CloudAgentRequest{PermissionMode: "read_only", Scope: &scope}
+	return CloudAgentRequest{PermissionMode: "request_approval", Scope: &scope}
 }
 
 func ptrRuntime(state cloudAgentRuntime) *cloudAgentRuntime { return &state }

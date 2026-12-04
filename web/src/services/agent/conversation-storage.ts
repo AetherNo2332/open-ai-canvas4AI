@@ -1,5 +1,5 @@
 import { localForageStorageForScope } from "@/lib/localforage-storage";
-import type { AgentRunSnapshot } from "@/sdk/agent";
+import type { AgentPermissionMode, AgentRunSnapshot } from "@/sdk/agent";
 import type { AgentConversationDocument, AgentConversationIdentity, AgentConversationMessage, AgentConversationRecord, AgentPendingSubmission } from "./conversation-types";
 import { emptyAgentConversationDocument } from "./conversation-types";
 import type { AgentContextUsage } from "@/lib/agent/context-usage";
@@ -36,6 +36,17 @@ function pendingKey(identity: AgentConversationIdentity, conversationId: string)
     return `${PENDING_KEY}:${identityKey(identity)}:${encodeURIComponent(conversationId)}`;
 }
 
+/**
+ * U9 退役了 read_only 模式；两态只剩 auto / request_approval。
+ * 历史 v1/v2 记录仍可能带 read_only，读回时收敛到保守的 request_approval，
+ * 避免已退役取值进入会话状态或发给后端。
+ */
+function normalizePermissionMode(value: unknown): AgentPermissionMode | null {
+    if (value === "auto" || value === "request_approval") return value;
+    if (value === "read_only") return "request_approval";
+    return null;
+}
+
 function storage(identity: AgentConversationIdentity) {
     if (!identity.userScope) throw new Error("Agent 会话缺少账号身份");
     return localForageStorageForScope(identity.userScope);
@@ -51,7 +62,13 @@ export async function loadAgentConversationDocument(identity: AgentConversationI
         throw new Error("Agent 对话历史已损坏");
     }
     if (!isConversationDocument(parsed)) throw new Error("Agent 对话历史格式无效");
-    return parsed;
+    return {
+        ...parsed,
+        conversations: parsed.conversations.map((conversation) => ({
+            ...conversation,
+            permissionMode: normalizePermissionMode(conversation.permissionMode) || "request_approval",
+        })),
+    };
 }
 
 export async function saveAgentConversationDocument(identity: AgentConversationIdentity, document: AgentConversationDocument) {
@@ -165,7 +182,7 @@ function isConversationDocument(value: unknown): value is AgentConversationDocum
                 Array.isArray(item.messages) &&
                 typeof item.createdAt === "string" &&
                 typeof item.updatedAt === "string" &&
-                ["read_only", "auto", "request_approval"].includes(item.permissionMode || "")
+                normalizePermissionMode(item.permissionMode) !== null
             );
         })
     );
@@ -265,7 +282,7 @@ function legacyConversation(value: LegacyConversation): AgentConversationRecord 
         title: value.title,
         messages: value.messages,
         run,
-        permissionMode: value.permissionMode,
+        permissionMode: normalizePermissionMode(value.permissionMode) || "request_approval",
         model: value.model,
         skillIds: value.skillIds,
         adapterData: value.storyboardDisabled === true ? { storyboardDisabled: true } : undefined,

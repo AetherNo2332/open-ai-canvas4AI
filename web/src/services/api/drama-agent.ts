@@ -12,7 +12,7 @@ export function dramaAgentAnalysisRequest(input: { projectId: string; episodeId:
         canvasId: "",
         dramaEpisodeId: input.episodeId,
         prompt: input.prompt,
-        permissionMode: "read_only",
+        permissionMode: "request_approval",
         contextScope: [],
         logicalModelId: input.model.logicalModelId,
         channelId: input.model.channelId,

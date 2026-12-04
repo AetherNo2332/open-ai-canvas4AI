@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/agentcontext"
+	"yingce/backend/internal/canvascommand/plan"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/observability"
 	"yingce/backend/internal/repository"
@@ -113,17 +114,25 @@ type cloudAgentRuntime struct {
 	// SubagentGenerationCarves 记录切分给仍在运行子代理的生成次数份额（终态释放）。
 	SubagentGenerationCarves map[string]int `json:"subagentGenerationCarves,omitempty"`
 	// SubagentBudgetSpent 记录已终态子代理实际花费的积分（不归还，永久 holdback）。
-	SubagentBudgetSpent map[string]float64       `json:"subagentBudgetSpent,omitempty"`
-	Workspace           *WorkspaceSnapshot       `json:"workspace,omitempty"`
-	RuntimeRunID        string                   `json:"-"`
-	SkillRuntimeMode    string                   `json:"skillRuntimeMode,omitempty"`
-	Request             CloudAgentRequest        `json:"request"`
-	Policy              cloudAgentPolicySnapshot `json:"policy"`
-	ParentID            string                   `json:"parentId,omitempty"`
-	Fingerprint         string                   `json:"fingerprint,omitempty"`
-	CreativeAnchor      cloudAgentCreativeAnchor `json:"creativeAnchor,omitempty"`
-	TextHistory         []providerTextMessage    `json:"textHistory,omitempty"`
-	Skills              []cloudAgentSkill        `json:"skills"`
+	SubagentBudgetSpent map[string]float64 `json:"subagentBudgetSpent,omitempty"`
+	Workspace           *WorkspaceSnapshot `json:"workspace,omitempty"`
+	// RunContext 是 Run 级不可变事实快照（用户指令、画布目录、短剧目标）；Pi 与 Go 每步从这里重建。
+	RunContext *cloudAgentRunContextSnapshot `json:"runContext,omitempty"`
+	// SystemPromptSections 是上一步 SDK 实际物化的系统提示分段（含 <skills>/<cwd>），仅用于计量。
+	SystemPromptSections []PiSystemPromptSection  `json:"systemPromptSections,omitempty"`
+	RuntimeRunID         string                   `json:"-"`
+	SkillRuntimeMode     string                   `json:"skillRuntimeMode,omitempty"`
+	Request              CloudAgentRequest        `json:"request"`
+	Policy               cloudAgentPolicySnapshot `json:"policy"`
+	ParentID             string                   `json:"parentId,omitempty"`
+	Fingerprint          string                   `json:"fingerprint,omitempty"`
+	CreativeAnchor       cloudAgentCreativeAnchor `json:"creativeAnchor,omitempty"`
+	TextHistory          []providerTextMessage    `json:"textHistory,omitempty"`
+	Skills               []cloudAgentSkill        `json:"skills"`
+	// SkillVersions 是本轮可读技能的冻结版本；预执行/技能视图按它决定是否出现。
+	SkillVersions map[string]string `json:"skillVersions,omitempty"`
+	// Profile 是建 run 时冻结的业务身份快照，供预执行复用同一份解析口径。
+	Profile cloudAgentProfileSnapshot `json:"profile,omitempty"`
 	// Memory 是建 run 时冻结的长期记忆快照（只读参考数据）；本轮内的修改只体现在工具回执里。
 	Memory            cloudAgentMemorySnapshot `json:"memory,omitempty"`
 	SkillReads        map[string]bool          `json:"skillReads,omitempty"`
@@ -192,8 +201,17 @@ type cloudAgentRuntime struct {
 	// 结果正文与工具调用皆空（实测 output_tokens 正好等于 maxOutputTokens）。
 	ForceThinkingOff bool `json:"forceThinkingOff,omitempty"`
 	// BoostStepOutputBudget 让本步请求使用放大后的输出预算（配合关思考重试）。
-	BoostStepOutputBudget bool   `json:"boostStepOutputBudget,omitempty"`
-	StepSnapshotHash      string `json:"stepSnapshotHash,omitempty"`
+	BoostStepOutputBudget bool `json:"boostStepOutputBudget,omitempty"`
+	// CanvasRead 是读账本：服务端记录的「本 run 读取画布时看到了什么」。
+	// 它替代模型携带的版本令牌，是画布写入新鲜度的唯一权威。
+	CanvasRead *cloudAgentCanvasReadLedger `json:"canvasRead,omitempty"`
+	// ServerSnapshotHashes 是服务端在模型边界剥离版本令牌时静默记下的值。
+	// 它只供写调用到达 dispatch 时按工具名注入执行用 clone；不进模型上下文，
+	// 不改 state.Calls，也不参与审批 CallHash / piSameCalls 的逐字校验。
+	ServerSnapshotHashes map[string]string `json:"serverSnapshotHashes,omitempty"`
+	// CanvasPlanState 是门面返回的不透明执行游标，只记录 op ID / 状态 / 错误，
+	// 不进 state.Calls（避免破坏 piSameCalls 逐字校验），也不保存 revision / snapshotHash。
+	CanvasPlanState *plan.PlanState `json:"canvasPlanState,omitempty"`
 	// StepLimits 是本步实际生效的执行边界（管理员策略解析结果），只用于构造请求与展示压力读数，
 	// 因此不进状态 JSON：每次推进都按当时的策略重新解析，改配置无需重发本轮。
 	StepLimits cloudAgentStepLimits `json:"-"`
@@ -308,12 +326,8 @@ type cloudAgentRuntime struct {
 	// ContextWindowKnown 记录本轮是否已经看到过"模型窗口已确认"的读数：从"未确认"变为
 	// "已确认"时要落一条 context_transition，消费方据此标"模型窗口已识别"，
 	// 而不是把口径切换画成上下文骤降。
-	ContextWindowKnown bool `json:"contextWindowKnown,omitempty"`
-	// CanvasBatchHashes 记录本批（同一个助手消息内的多次工具调用）已经消费与产出的画布版本：
-	// 首元素是首个写入被校验时看到的版本，末元素是最近一次写入产出的版本。模型是在同一次读取的
-	// 基础上并发提交这批写入的，首个写入必然改变版本，因此同批后续写入需要据此重基。
-	CanvasBatchHashes []string          `json:"canvasBatchHashes,omitempty"`
-	Events            []CloudAgentEvent `json:"events"`
+	ContextWindowKnown bool              `json:"contextWindowKnown,omitempty"`
+	Events             []CloudAgentEvent `json:"events"`
 	// CompletionNudges 是本轮"候选收尾被闸门拦下"的累计次数，CompletionNudgeAttempt 是
 	// **同一阻塞原因**（指纹）下的次数，CompletionNudgeFingerprint 是当前指纹。
 	// 三者都要进检查点：一次推进是一次转移，进程内字段活不到下一次（工作项 A）。
@@ -423,6 +437,8 @@ func cloudAgentDecode(run *model.CloudAgentExecution) (cloudAgentRuntime, error)
 	}
 	state.RuntimeRunID = run.ID
 	state.Request.subagent = state.Subagent
+	// 只读态从冻结目录重建：它不进 wire/StateJSON，续轮必须按原配置恢复。
+	state.Request.readOnlyProfile = state.Capabilities != nil && state.Capabilities.ReadOnly
 	if run.CheckpointVersion >= cloudAgentCheckpointVersion {
 		if err := cloudAgentRestoreTranscript(run, &state); err != nil {
 			return state, err
