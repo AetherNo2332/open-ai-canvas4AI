@@ -35,14 +35,15 @@ const (
 var cloudAgentDirectorActions = []string{"read", "create_scene", "apply_patch", "preview"}
 
 type cloudAgentDirectorArgs struct {
-	Action            string          `json:"action"`
-	NodeID            string          `json:"nodeId"`
-	SceneID           string          `json:"sceneId"`
-	ShotID            string          `json:"shotId"`
-	Template          string          `json:"template"`
-	Title             string          `json:"title"`
-	Patch             json.RawMessage `json:"patch"`
-	ExpectedSceneHash string          `json:"expectedSceneHash"`
+	Action   string          `json:"action"`
+	NodeID   string          `json:"nodeId"`
+	SceneID  string          `json:"sceneId"`
+	ShotID   string          `json:"shotId"`
+	Template string          `json:"template"`
+	Title    string          `json:"title"`
+	Patch    json.RawMessage `json:"patch"`
+	// 服务端内部兼容字段：模型可见面已退役（窗口 B1），仅预演/预览内部沿用，不进 schema；运行时字段清理见窗口 C。
+	ExpectedSceneHash string `json:"expectedSceneHash"`
 }
 
 // cloudAgentDirectorPreview 是 preview 调用挂起时的持久等待：requestId 交给前端，
@@ -125,11 +126,10 @@ func cloudAgentDirectorToolSchema(readOnly bool) map[string]any {
 		actions = []string{"read"}
 	}
 	properties := map[string]any{
-		"action":            map[string]any{"type": "string", "enum": actions, "description": "read 只读；其余为写，按权限审批"},
-		"nodeId":            str("可选：已绑定场景的导演台节点 ID，可代替 sceneId"),
-		"sceneId":           str("场景 ID；create_scene 省略时由系统分配"),
-		"shotId":            str("可选镜头 ID；preview 默认活动镜头"),
-		"expectedSceneHash": map[string]any{"type": "string", "maxLength": 128, "description": "read 返回的场景 snapshotHash；apply_patch 必填"},
+		"action":  map[string]any{"type": "string", "enum": actions, "description": "read 只读；其余为写，按权限审批"},
+		"nodeId":  str("可选：已绑定场景的导演台节点 ID，可代替 sceneId"),
+		"sceneId": str("场景 ID；create_scene 省略时由系统分配"),
+		"shotId":  str("可选镜头 ID；preview 默认活动镜头"),
 	}
 	if !readOnly {
 		properties["template"] = map[string]any{"type": "string", "enum": []string{"empty", "monologue", "dialogue", "blocking", "product", "action_chase", "interior", "crowd"}, "description": "create_scene 场景模板"}
@@ -152,7 +152,7 @@ func cloudAgentDirectorContracts(schema map[string]any) {
 	schema["oneOf"] = []map[string]any{
 		{"properties": map[string]any{"action": map[string]any{"const": "read"}}},
 		{"properties": map[string]any{"action": map[string]any{"const": "create_scene"}}, "required": []string{"template"}},
-		{"properties": map[string]any{"action": map[string]any{"const": "apply_patch"}}, "required": []string{"sceneId", "patch", "expectedSceneHash"}},
+		{"properties": map[string]any{"action": map[string]any{"const": "apply_patch"}}, "required": []string{"sceneId", "patch"}},
 		{"properties": map[string]any{"action": map[string]any{"const": "preview"}}},
 	}
 }
@@ -240,7 +240,7 @@ func cloudAgentDirectorRead(repo *repository.Repository, userID, canvasID string
 		if nodeID != "" {
 			fields["nodeId"] = nodeID
 		}
-		fields["guidance"] = "安全摘要。修改用 director apply_patch 并把 snapshotHash 作为 expectedSceneHash；预演用 director preview。snapshotHash 只代表该场景。路径、运镜和编辑规则按需用本轮原生 read 读取已启用 Skill 的主题文件。"
+		fields["guidance"] = "安全摘要。修改用 director apply_patch，先按本轮原生 read 读取场景当前状态；预演用 director preview。路径、运镜和编辑规则按需用本轮原生 read 读取已启用 Skill 的主题文件。"
 	}
 	return result, nil
 }
@@ -295,7 +295,7 @@ func prepareCloudAgentDirectorCreate(repo *repository.Repository, userID, canvas
 		return nil, cloudAgentFieldError("template", "required", "create_scene 必须指定 template")
 	}
 	if len(args.Patch) > 0 || args.ExpectedSceneHash != "" {
-		return nil, cloudAgentFieldError("patch", "unexpected_field", "create_scene 不接受 patch 或 expectedSceneHash")
+		return nil, cloudAgentFieldError("patch", "unexpected_field", "create_scene 不接受 patch 或场景版本字段")
 	}
 	sceneID := args.SceneID
 	if sceneID == "" {
@@ -333,9 +333,6 @@ func prepareCloudAgentDirectorPatch(repo *repository.Repository, userID, canvasI
 	if args.Template != "" || args.Title != "" {
 		return nil, cloudAgentFieldError("template", "unexpected_field", "apply_patch 不接受 template 或 title")
 	}
-	if strings.TrimSpace(args.ExpectedSceneHash) == "" {
-		return nil, cloudAgentFieldError("expectedSceneHash", "required", "apply_patch 必须带 director read 返回的场景 snapshotHash")
-	}
 	if len(args.Patch) == 0 {
 		return nil, cloudAgentFieldError("patch", "required", "apply_patch 必须提供 patch.operations")
 	}
@@ -357,14 +354,15 @@ func prepareCloudAgentDirectorPatch(repo *repository.Repository, userID, canvasI
 		return nil, cloudAgentFieldError("sceneId", "required", "apply_patch 必须指定 sceneId 或已绑定场景的 nodeId")
 	}
 	sceneID := stringValue(scene["id"])
-	encoded, _ := json.Marshal(map[string]any{"snapshotHash": args.ExpectedSceneHash, "sceneId": sceneID, "operations": patch.Operations})
+	// 服务端内部：权威取自本次读到的场景状态，模型不再传入该字段。
+	encoded, _ := json.Marshal(map[string]any{"snapshotHash": creationHash(scene), "sceneId": sceneID, "operations": patch.Operations})
 	inner := cloudAgentCall{ID: call.ID}
 	inner.Function.Name, inner.Function.Arguments = cloudAgentDirectorTool, string(encoded)
 	plan, err := prepareCloudAgentPrevisApplyPatch(repo, userID, canvasID, inner)
 	if err != nil {
 		var fieldErr *cloudAgentFieldArgumentError
 		if errors.As(err, &fieldErr) && fieldErr.Field == "snapshotHash" {
-			fieldErr.Field = "expectedSceneHash"
+			return nil, creationConflict("导演场景已变化，本次未写入；请重新读取后重试")
 		}
 		return nil, err
 	}
@@ -447,18 +445,19 @@ func applyCloudAgentDirectorMutation(repo *repository.Repository, userID, canvas
 		return nil, nil, err
 	}
 	mutation := plan.Mutation
+	beforeRevision := mutation.Canvas.Revision
 	if err := saveCloudAgentDocument(repo, mutation.Canvas, mutation.Document, policy); err != nil {
 		return nil, nil, err
 	}
 	if recorder != nil {
 		preview := cloudAgentDirectorApprovalPreview(plan)
-		if err := recorder(repo, cloudAgentMutationInput{UserID: userID, CanvasID: canvasID, StepID: call.ID, Operation: mutation.Operation, BeforeSnapshotHash: mutation.BeforeSnapshotHash, AfterSnapshotHash: mutation.AfterSnapshotHash, BeforeJSON: mutation.BeforeJSON, Preview: &preview}); err != nil {
+		if err := recorder(repo, cloudAgentMutationInput{UserID: userID, CanvasID: canvasID, StepID: call.ID, Operation: mutation.Operation, BeforeRevision: beforeRevision, AfterRevision: mutation.Canvas.Revision, BeforeJSON: mutation.BeforeJSON, Preview: &preview}); err != nil {
 			return nil, nil, err
 		}
 	}
 	result := map[string]any{
 		"action": plan.Args.Action, "canvasId": canvasID, "nodeId": plan.NodeID, "sceneId": plan.SceneID, "shotId": plan.ShotID,
-		"snapshotHash": mutation.ResultSnapshotHash, "canvasSnapshotHash": mutation.AfterSnapshotHash, "beforeCanvasSnapshotHash": mutation.BeforeSnapshotHash,
+		"revision":  mutation.Canvas.Revision,
 		"committed": true, "directorOpened": true, "summary": cloudAgentDirectorApprovalPreview(plan).Description,
 	}
 	if scene, ok := findPrevisScene(creationMaps(mutation.Document["previsScenes"]), plan.SceneID); ok {

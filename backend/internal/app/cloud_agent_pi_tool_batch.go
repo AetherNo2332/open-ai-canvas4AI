@@ -175,8 +175,6 @@ func installPiToolBatch(runID string, state *cloudAgentRuntime, batch PiToolBatc
 	}
 	state.CallIndex = 0
 	state.CallAdmissions = cloudAgentPreflightBatch(state, batch.Calls)
-	state.CanvasBatchHashes = nil
-	state.StepSnapshotHash = cloudAgentCaptureStepSnapshotHash(batch.Calls)
 	state.Canonical.Messages = append(state.Canonical.Messages, map[string]any{"role": "assistant", "content": "", "tool_calls": batch.Calls})
 }
 
@@ -239,6 +237,7 @@ func (s *Service) PiToolAdvance(userID, runID, owner, taskID, callID string) (*P
 // piToolAdvanceRun loads the leased run (or its terminal row after the lease was
 // cleared), settles finished generations and decodes the runtime state.
 func (s *Service) piToolAdvanceRun(userID, runID, owner string) (*model.CloudAgentExecution, cloudAgentRuntime, error) {
+	// subagent 已退役：reconcileDynamicSubagents 为 no-op，保留调用点维持工具推进契约。
 	if err := s.reconcileDynamicSubagents(context.Background(), userID, runID); err != nil {
 		return nil, cloudAgentRuntime{}, err
 	}
@@ -286,7 +285,7 @@ func (s *Service) piToolAdvanceResult(userID, runID, taskID, callID string) (*Pi
 	if cloudAgentRunTerminal(latest.Status) {
 		return &PiToolReceipt{CallID: callID, Terminated: true}, nil
 	}
-	if latest.WaitKind == "subagents" || latest.WaitKind == cloudAgentLegacyGenerationsWaitKind {
+	if latest.WaitKind == cloudAgentLegacyGenerationsWaitKind {
 		return &PiToolReceipt{CallID: callID, Pending: true, Suspended: true}, nil
 	}
 	return &PiToolReceipt{CallID: callID, Pending: true}, nil

@@ -1,6 +1,6 @@
 package app
 
-// 完成闸门检查用户插话、子代理结果和正文截断。
+// 完成闸门检查用户插话和正文截断。
 // 待办清单由模型维护，不参与收尾判定，也不触发催办或失败。
 
 import (
@@ -60,12 +60,6 @@ func cloudAgentCompletionBlockers(state *cloudAgentRuntime) []cloudAgentCompleti
 		return nil
 	}
 	blockers := make([]cloudAgentCompletionBlocker, 0, 2)
-	if state.Subagent != nil {
-		blockers = append(blockers, cloudAgentCompletionBlocker{Kind: "structured_subagent_result", Detail: "使用 finish_subagent 向父 Agent 提交最终结果"})
-	}
-	if state.ActiveSubagents > 0 {
-		blockers = append(blockers, cloudAgentCompletionBlocker{Kind: "pending_subagents", Detail: "使用 wait_subagents 等待并收集子代理结果"})
-	}
 	if state.VisionRequestTail && (len(state.VisionQueue) > 0 || len(state.PendingImageInspections) > 0) {
 		blockers = append(blockers, cloudAgentCompletionBlocker{Kind: "pending_images", Detail: "还有图片批次待处理"})
 	}
@@ -167,7 +161,7 @@ func cloudAgentCompletionBlockerText(block cloudAgentCompletionBlock) string {
 		switch blocker.Kind {
 		case "pending_interjection":
 			parts = append(parts, "用户刚发来插话，还没送进上下文")
-		case "pending_subagents", "structured_subagent_result", "pending_images":
+		case "pending_images":
 			parts = append(parts, blocker.Detail)
 		case cloudAgentCompletionTruncatedKind:
 			parts = append(parts, "上一步正文被输出上限截断，不是完整答复")

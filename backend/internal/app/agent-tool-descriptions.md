@@ -8,11 +8,11 @@ items 是待办对象数组，整表替换当前清单，最多20项，如 [{"id
 
 ## ask_user
 
-信息不足且选择显著影响结果时问一个问题。options 必须是 2-6 个对象组成的 JSON 数组，不是字符串或字符串数组。例如 {"question":"选择风格？","options":[{"label":"写实"},{"label":"动画","detail":"手绘质感"}]}。调用后本轮结束，用户回复后续轮。已指定方向、授权自主决定或有安全默认值时直接执行。
+信息不足且选择显著影响结果时问一个问题。options 必须是 2-6 个对象组成的 JSON 数组，不是字符串或字符串数组。例如 {"question":"选择风格？","options":[{"label":"写实"},{"label":"动画","detail":"手绘质感"}]}。字段问询用 fields（与 options 至少给一个），可带 round/previousQuestionIds；超轮次或重复时切到 defaulted。调用后本轮结束，用户回复后续轮。已指定方向、授权自主决定或有安全默认值时直接执行。
 
 ## finish_run
 
-summary 必填，为最终答复全文。可选 continuation 仅限本轮已提交生成：when 只能 all_generations_terminal，instruction 必填（检查成功项、汇总失败项、不自动重试）；全部终态后只续接一次，普通收尾不续接，提交后不等待、不轮询。通过后持久化回执、最终消息与 completed 终态，返回 committed/runId/finalMessageId，可按原调用恢复且不重复发布。待办不阻止收尾。completionBlocked=true 时按 blockers/requiredAction 处理未送达插话或子代理协议，无需清空待办；仍需工具或审批时继续处理，已保存不等于用户已看见。
+summary 必填，为最终答复全文。可选 continuation 仅限本轮已提交生成：when 只能 all_generations_terminal，instruction 必填（检查成功项、汇总失败项、不自动重试）；全部终态后只续接一次，普通收尾不续接，提交后不等待、不轮询。通过后持久化回执、最终消息与 completed 终态，返回 committed/runId/finalMessageId，可按原调用恢复且不重复发布。待办不阻止收尾。completionBlocked=true 时按 blockers/requiredAction 处理未送达插话或输出截断，无需清空待办；仍需工具或审批时继续处理，已保存不等于用户已看见。
 
 ## canvas_list_node_types
 
@@ -24,32 +24,15 @@ summary 必填，为最终答复全文。可选 continuation 仅限本轮已提�
 
 ## canvas
 
-画布目录命令，先用 help 查用法；节点字段路径为 ./<节点ID>/<字段>.<ext>，子节点为 ./<submapID>/<localId>/<字段>.<ext>。ls --types 查类型，cat 读字段，new/dup/mv/rm/edit/sed 或 heredoc 写画布，run 按节点字段生成并走批次审批。写入带最新 snapshotHash；锁定节点拒写，rm 始终审批。dup 子树重映射内部引用、不复制外部引用。支持 &&、;、换行及 cat/head/tail 管道，失败整条回滚，不支持 ||。preset 仅 list；模板保存、删除走页面。
+画布目录命令，先用 help 查用法；节点字段路径为 ./<节点ID>/<字段>.<ext>，子节点为 ./<submapID>/<localId>/<字段>.<ext>。ls --types 查类型，cat 读字段，new/dup/mv/rm/edit/sed 或 heredoc 写画布，run 按节点字段生成并走批次审批。写入按读取到的当前画布状态校验；锁定节点拒写，rm 始终审批。dup 子树重映射内部引用、不复制外部引用。支持 &&、;、换行及 cat/head/tail 管道，失败整条回滚，不支持 ||。preset 仅 list；模板保存、删除走页面。
 
 ## canvas_read_batch_table
 
-分页读取任务类型、并发数、参考列、任务行和就绪预览，每页最多20行，返回真实rowId/snapshotHash。参考列 mentionToken（如 @参考图1）可写提示词；后续编辑使用最新ID。
+分页读取任务类型、并发数、参考列、任务行和就绪预览，每页最多20行，返回真实 rowId 与当前行状态。参考列 mentionToken（如 @参考图1）可写提示词；后续编辑使用最新ID。
 
 ## storyboard
 
-统一分镜工具。read 返回原表、快照、分页与素材引用。当前会话的拆镜在 ask_user 获得用户明确确认后使用 write_rows，传原 nodeId、最新 snapshotHash、稳定 operationId，并按需传 updates:[{rowId,patch}]、newRows、removeRowIds，一次写回原表。newRows 提供 durationSeconds 和镜头创作说明；updates 保留已有素材、产物和行 ID。只能按原顺序删除无关联、未锁定、无任务占用的末尾行。局部方案只更新指定行。写失败或冲突时核对最新 read，再报告实际状态。update 和资产/产物 action 继续使用真实行 ID 与快照；lock/unlock 管理锁定。分镜表工具关闭时说明能力缺口。split/resplit 保留给明确要求服务端拆镜的旧流程，回执为 submitted/taskId，生成在后台继续；需要结果后继续时用 finish_run.continuation 声明全终态续接，不等待、不轮询。模型选择可省略，显式选择必须是文本模型。
-
-## spawn_subagent
-
-创建一个独立子代理：name/role/objective 必填，instructions 是给子代理的任务书，maxSteps 限制子运行步数（默认 20）。write=true 申请写入权限：仅当父运行权限为 auto/request_approval 且画布开启子代理写授权时授予；授予后子代理继承父权限模式，预算按父剩余积分切分（maxCredits 可进一步收紧），回执 writeGranted/writeReason/permissionMode/budgetCredits 说明结果。子代理不能再生子代理；等待结果用 wait_subagents。
-
-## wait_subagents
-
-仍有未结束的子代理时挂起当前调用，全部结束后一次性返回各子代理状态与消息。不要用 subagent_status 轮询替代等待。
-
-## message_subagent
-
-向指定 linkId 的子代理发送指令或澄清，text 上限 4000 字。子代理在下一次交互边界收到 parent_reply。
-
-## subagent_status
-
-读取父 Agent 当前所有子代理的状态与消息概览；不带原始消息正文。
-
+统一分镜工具。read 返回原表、当前状态、分页与素材引用。当前会话的拆镜在 ask_user 获得用户明确确认后使用 write_rows，传原 nodeId、稳定 operationId 和当前读取状态，并按需传 updates:[{rowId,patch}]、newRows、removeRowIds，一次写回原表。newRows 提供 durationSeconds 和镜头创作说明；updates 保留已有素材、产物和行 ID。只能按原顺序删除无关联、未锁定、无任务占用的末尾行。局部方案只更新指定行。写失败或冲突时核对最新 read，再报告实际状态。update 和资产/产物 action 继续使用真实行 ID 与当前状态；lock/unlock 管理锁定。分镜表工具关闭时说明能力缺口。split/resplit 保留给明确要求服务端拆镜的旧流程，回执为 submitted/taskId，生成在后台继续；需要结果后继续时用 finish_run.continuation 声明全终态续接，不等待、不轮询。模型选择可省略，显式选择必须是文本模型。
 
 ## task_get
 
@@ -69,7 +52,7 @@ nodeId 读取当前画布图片或角色卡图，以真实字节附图。摘要�
 
 ## director
 
-导演台工具。read 无 sceneId/nodeId 返回目录，有则返回场景、坐标、snapshotHash/nodeId。create_scene 按 template 建场景并绑定节点。apply_patch 用 operations，必带 expectedSceneHash；角色绑定同时传 characterAssetId/characterVersionId/referenceNodeId，取自角色卡 character.assetId/character.versionId 和节点 id。preview 录制白模，仅 completed 有 videoResourceId，viewport_unavailable 可重试。写入及 preview 按权限审批并打开导演台；只读仅 read。
+导演台工具。read 无 sceneId/nodeId 返回目录，有则返回场景、坐标和 nodeId。create_scene 按 template 建场景并绑定节点。apply_patch 用 operations，先读取场景当前状态；角色绑定同时传 characterAssetId/characterVersionId/referenceNodeId，取自角色卡 character.assetId/character.versionId 和节点 id。preview 录制白模，仅 completed 有 videoResourceId，viewport_unavailable 可重试。写入及 preview 按权限审批并打开导演台；只读仅 read。
 
 ## canvas_create_character
 
@@ -77,15 +60,11 @@ nodeId 读取当前画布图片或角色卡图，以真实字节附图。摘要�
 
 ## canvas_edit_batch_table
 
-先读 canvas_read_batch_table 获取真实 rowId 与 snapshotHash。append 可给 patch；update 给 rowId+patch；remove 只给 rowId。set_operation 给 operation，set_concurrency 给 1/5/10，add/remove_reference_column 每次增减一列，set_global_prompt 给 globalPrompt（空串清空）。行 patch 支持 enabled/inputNodeIds/textNodeIds/cells/prompt；cells 键须为现有列 ID，引用须为当前画布匹配类型节点。不写输出、状态、任务或 URL，不提交生成。
+先读 canvas_read_batch_table 获取真实 rowId 与当前行状态。append 可给 patch；update 给 rowId+patch；remove 只给 rowId。set_operation 给 operation，set_concurrency 给 1/5/10，add/remove_reference_column 每次增减一列，set_global_prompt 给 globalPrompt（空串清空）。行 patch 支持 enabled/inputNodeIds/textNodeIds/cells/prompt；cells 键须为现有列 ID，引用须为当前画布匹配类型节点。不写输出、状态、任务或 URL，不提交生成。
 
 ## canvas_apply_ops
 
-按 snapshotHash 原子编辑。add_node 只填 nodeType、title/content/x/y，其他字段用 update_node.patch，先查 canvas_list_node_types。delete_node 保留素材。set_parent 的 parentId 空串解除归属。replace_text 要求 match 唯一。排序传全部 ID 各一次。引用写 generationSpec.referenceBindings/inputBindings，分镜用专用工具。归档或恢复用 usageStatus=archived/active。不写任意 metadata、托管标记、任务状态或 URL。use_media_version 切换已有版本，extract_media_version 用已有 versionId 和新 nodeId 生成独立节点，两者无生成费。生成中切换版本后，新结果仅进历史。
-
-## canvas_arrange_nodes
-
-整理画布节点位置：只改坐标，不改内容、不改引用、不增删节点，先读画布并传 snapshotHash。mode 省略即 auto（有引用关系按依赖分层，否则按媒体类型分区）；groups 为横向分带（label 展示名，可覆盖整组 mode）。nodeIds 省略即整理全部可整理节点（跳过锁定、容器、批次子节点与已归属背板者）。align 对齐/等距，dryRun 只预演；一次最多 50 个节点，单个节点用 update_node 的 x/y。
+基于读取到的当前画布状态原子编辑。add_node 只填 nodeType、title/content，其他字段用 update_node.patch，先查 canvas_list_node_types。delete_node 保留素材。set_parent 的 parentId 空串解除归属。replace_text 要求 match 唯一。排序传全部 ID 各一次。引用写 generationSpec.referenceBindings/inputBindings，分镜用专用工具。归档或恢复用 usageStatus=archived/active。不写任意 metadata、托管标记、任务状态或 URL。use_media_version 切换已有版本，extract_media_version 用已有 versionId 和新 nodeId 生成独立节点，两者无生成费。生成中切换版本后，新结果仅进历史。
 
 ## generate_media
 
@@ -208,7 +187,7 @@ nodeId 读取当前画布图片或角色卡图，以真实字节附图。摘要�
 
 ## parameter_041
 
-最近画布读取返回的 mediaSnapshotHash，可省略
+最近画布读取返回的媒体版本信息，可省略
 
 ## parameter_042
 
@@ -228,7 +207,7 @@ nodeId 读取当前画布图片或角色卡图，以真实字节附图。摘要�
 
 ## parameter_046
 
-最近一次画布读取返回的 snapshotHash
+最近一次画布读取返回的当前画布状态
 
 ## parameter_047
 
@@ -240,7 +219,7 @@ nodeId 读取当前画布图片或角色卡图，以真实字节附图。摘要�
 
 ## parameter_049
 
-最近一次分镜读取返回的 snapshotHash
+最近一次分镜读取返回的当前分镜状态
 
 ## parameter_051
 
@@ -248,7 +227,7 @@ update、lock/unlock 及资产/绑定动作使用 storyboard 的 read 返回的�
 
 ## parameter_052
 
-最近一次批量创作表读取返回的 snapshotHash
+最近一次批量创作表读取返回的当前表状态
 
 ## parameter_054
 
@@ -272,35 +251,11 @@ set_global_prompt 使用；非空时覆盖各任务提示词，空字符串清�
 
 ## parameter_062
 
-canvas_get_state返回的snapshotHash
+canvas_get_state 返回的当前画布状态
 
 ## parameter_063
 
-最近一次画布读取的 snapshotHash
-
-## parameter_064
-
-节点ID；省略=全部可整理
-
-## parameter_065
-
-auto=有连线按依赖否则按类型；flow=按依赖分层；byType=按类型分区；row/column/grid=线性或网格
-
-## parameter_066
-
-分组展示名
-
-## parameter_067
-
-节点ID
-
-## parameter_068
-
-分带间距（像素）
-
-## parameter_069
-
-true 只预演不写入
+最近一次画布读取的当前状态
 
 ## parameter_070
 
@@ -324,7 +279,7 @@ true 只预演不写入
 
 ## parameter_077
 
-可省略：省略时用当前画布内容快照
+可省略：省略时以当前画布状态为准
 
 ## parameter_078
 
@@ -374,7 +329,7 @@ Tavily 公开网页搜索，query 用问题或关键词，最多5条标题/URL/�
 
 ## canvas_read_content
 
-按Unicode字符分页读取正文，hasMore=false才到末尾，返回新snapshotHash。
+按Unicode字符分页读取正文，hasMore=false才到末尾，返回续读位置与当前内容。
 
 ## drama_read_episode
 
@@ -398,7 +353,7 @@ Tavily 公开网页搜索，query 用问题或关键词，最多5条标题/URL/�
 
 ## canvas_bind_asset
 
-使用本人assetId替换同类型节点，需新快照；运行中任务不可替换。
+使用本人assetId替换同类型节点，需先读取当前画布状态；运行中任务不可替换。
 
 ## canvas_undo
 

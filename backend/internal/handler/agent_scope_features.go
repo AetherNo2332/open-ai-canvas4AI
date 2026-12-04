@@ -60,11 +60,11 @@ func agentScopeFeatureView(scopeID string, view *service.AgentSubagentPolicyView
 	}
 }
 
-// registerAgentScopeFeatureRoutes 是通用范围特性授权入口（P1 首批 canvas + subagents），
-// 与旧 /agent/subagent-policy 共用同一行授权记录和 revision。
+// registerAgentScopeFeatureRoutes 保留通用范围特性入口的函数签名；subagent 特性已退役，
+// 路由只返回 unsupported，不再读写该特性的授权记录。
 func registerAgentScopeFeatureRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/agent/scopes/:type/:id/features/:key", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+		_, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
@@ -73,15 +73,11 @@ func registerAgentScopeFeatureRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		view, err := svc.AgentSubagentPolicy(user.ID, c.Param("id"))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, agentScopeFeatureView(view.CanvasID, view))
+		// subagent 特性已退役：保留通用范围入口签名，不再暴露该特性的授权。
+		failService(c, agentScopeFeatureUnsupported("Agent 子代理特性已退役", "agent_feature_unsupported"))
 	})
 	r.PUT("/agent/scopes/:type/:id/features/:key", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+		_, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
@@ -98,13 +94,7 @@ func registerAgentScopeFeatureRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		view, err := svc.UpdateAgentSubagentPolicy(user.ID, service.AgentSubagentPolicyRequest{
-			CanvasID: c.Param("id"), Enabled: req.State.Enabled, WriteEnabled: req.State.WriteEnabled, ExpectedRevision: req.ExpectedRevision,
-		})
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, agentScopeFeatureView(view.CanvasID, view))
+		// subagent 特性已退役：保留通用范围入口签名，不再写入该特性的授权。
+		failService(c, agentScopeFeatureUnsupported("Agent 子代理特性已退役", "agent_feature_unsupported"))
 	})
 }

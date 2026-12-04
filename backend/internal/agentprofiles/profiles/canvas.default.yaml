@@ -29,19 +29,15 @@ tools:
     - canvas_create_character
     - canvas_edit_batch_table
     - canvas_apply_ops
-    - canvas_arrange_nodes
     - generate_media
     - generate_media_batch
     - media_batch_control
     - canvas_build_board
     - canvas_preflight
     - web_search
-    - spawn_subagent
-    - wait_subagents
-    - message_subagent
-    - subagent_status
-    - send_parent_message
-    - finish_subagent
+    - conversation_status
+    - conversation_create
+    - conversation_send
   systemTools:
     planUpdate: true
     finishRun: true
@@ -55,9 +51,6 @@ tools:
       supported: true
       defaultEnabled: true
       toggleScope: conversation
-    subagents:
-      supported: true
-      allowWrite: true
 
 prompts:
   compilerVersion: profile-compiler/v1
@@ -77,7 +70,6 @@ prompts:
 
 permissions:
   modes:
-    - read_only
     - request_approval
     - auto
   defaultMode: auto
@@ -128,8 +120,6 @@ panelCapabilities:
   slots:
     - canvas-context
     - canvas-undo
-    - subagent-list
-    - subagent-settings
     - storyboard-toggle
   contextScopes:
     - canvas

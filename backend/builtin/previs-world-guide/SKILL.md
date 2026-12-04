@@ -19,7 +19,7 @@ metadata:
 
 ## 何时读取主题
 
-先完成一次 `director` 的 `read`。需要精确坐标时用场景或节点 ID 读取；返回的 `snapshotHash` 是下一次 `apply_patch` 的 `expectedSceneHash`。
+先完成一次 `director` 的 `read`。需要精确坐标时用场景或节点 ID 读取；返回的当前场景状态供下一次 `apply_patch` 核对。
 
 | 用户目标 | 必读主题 |
 | --- | --- |

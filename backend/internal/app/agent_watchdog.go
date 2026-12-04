@@ -18,6 +18,7 @@ func (s *Service) startAgentWatchdog() {
 				return
 			}
 			if !s.IsDraining() {
+				// subagent 已退役：ReconcileDynamicSubagents 为 no-op，看门狗调用点保留。
 				if err := s.ReconcileDynamicSubagents(ctx); err != nil {
 					log.Printf("subagent reconciliation: %v", err)
 				}

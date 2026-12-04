@@ -165,7 +165,7 @@ func (s *Service) AgentCapabilities(userID string, scope AgentBusinessScope, def
 	if err != nil {
 		return nil, err
 	}
-	authRequest := CloudAgentRequest{Scope: &canonical, AgentDefinitionID: definition.ID, PermissionMode: "read_only"}
+	authRequest := CloudAgentRequest{Scope: &canonical, AgentDefinitionID: definition.ID, PermissionMode: "request_approval", readOnlyProfile: definition.ReadOnly}
 	if canonical.Type == "canvas" {
 		authRequest.CanvasID = canonical.ID
 		authRequest.ContextScope = []string{"canvas"}
@@ -201,9 +201,9 @@ func (s *Service) AgentCapabilities(userID string, scope AgentBusinessScope, def
 	if err != nil {
 		return nil, err
 	}
-	permissionModes := []string{"read_only", "request_approval", "auto"}
+	permissionModes := []string{"request_approval", "auto"}
 	if definition.ReadOnly {
-		permissionModes = []string{"read_only"}
+		permissionModes = []string{"request_approval"}
 	}
 	view := &AgentCapabilitiesView{
 		Version: 4, Scope: PublicAgentBusinessScope(canonical),
@@ -223,14 +223,6 @@ func (s *Service) AgentCapabilities(userID string, scope AgentBusinessScope, def
 		view.ModelRequirements.Vision = true
 	}
 	view.Panel, view.Features, view.Budgets = agentPanelSurface(s, definition, canonical, permissionModes)
-	if view.Features.Subagents.Available {
-		if consent, err := s.AgentSubagentPolicy(userID, canonical.ID); err == nil && consent != nil {
-			view.Consent.Subagents = &AgentSubagentConsentView{
-				Enabled: consent.Enabled, WriteEnabled: consent.WriteEnabled, Revision: consent.Revision,
-				Endpoint: "/agent/scopes/canvas/" + canonical.ID + "/features/subagents",
-			}
-		}
-	}
 	return view, nil
 }
 
@@ -273,7 +265,7 @@ func profileFragmentApplies(ref agentprofiles.PromptFragmentRef, req CloudAgentR
 	}
 	mode := req.PermissionMode
 	if mode == "" {
-		mode = "read_only"
+		mode = "request_approval"
 	}
 	if len(when.PermissionModeIn) > 0 && !slices.Contains(when.PermissionModeIn, mode) {
 		return false
@@ -288,8 +280,6 @@ func profileFragmentApplies(ref agentprofiles.PromptFragmentRef, req CloudAgentR
 		return req.VisionEnabled
 	case "webSearch":
 		return req.WebSearchEnabled
-	case "subagents":
-		return req.SubagentEnabled
 	case "storyboard":
 		return !req.StoryboardDisabled
 	default:
@@ -323,15 +313,6 @@ func agentPanelSurfaceFromProfile(s *Service, profile agentprofiles.Profile) (Ag
 			ToggleScope: profile.Tools.Features.Storyboard.ToggleScope,
 		},
 	}
-	features.Subagents.Supported = profile.Tools.Features.Subagents.Supported
-	if profile.Tools.Features.Subagents.Supported {
-		if err := s.RequireFeature(FeatureAgentSubagents); err != nil {
-			features.Subagents.Reason = "平台已关闭子代理"
-		} else {
-			features.Subagents.Available = true
-			features.Subagents.AllowWrite = profile.Tools.Features.Subagents.AllowWrite && !profile.Tools.ReadOnly
-		}
-	}
 	features.WebSearch.Supported = profile.Tools.Features.WebSearch
 	if profile.Tools.Features.WebSearch {
 		if enabled, err := s.agentWebSearchEnabled(); err == nil && enabled {
@@ -353,7 +334,7 @@ func agentPanelSurfaceFromProfile(s *Service, profile agentprofiles.Profile) (Ag
 	}
 	if budgets.DefaultPermissionMode == "" {
 		if profile.Tools.ReadOnly {
-			budgets.DefaultPermissionMode = "read_only"
+			budgets.DefaultPermissionMode = "request_approval"
 		} else {
 			budgets.DefaultPermissionMode = "auto"
 		}
@@ -384,15 +365,8 @@ func agentPanelSurfaceFromDefinition(s *Service, definition AgentDefinition, sco
 	case "canvas":
 		panel.Title, panel.Placeholder = "画布助手", "输入消息，用 @ 引用节点，用 / 引用技能"
 		panel.Welcome, panel.Docking = "从一个想法开始，和助手一起完成画布创作。", "floating-and-docked"
-		panel.Slots = []string{"canvas-context", "canvas-undo", "subagent-list", "subagent-settings", "storyboard-toggle"}
+		panel.Slots = []string{"canvas-context", "canvas-undo", "storyboard-toggle"}
 		panel.ContextScopes = []string{"canvas"}
-		features.Subagents.Supported = true
-		if err := s.RequireFeature(FeatureAgentSubagents); err != nil {
-			features.Subagents.Reason = "平台已关闭子代理"
-		} else {
-			features.Subagents.Available = true
-			features.Subagents.AllowWrite = !definition.ReadOnly
-		}
 		features.Storyboard = AgentStoryboardFeatureView{Supported: true, DefaultEnabled: true, ToggleScope: "conversation"}
 		features.WebSearch.Supported = true
 		if enabled, err := s.agentWebSearchEnabled(); err == nil && enabled {
@@ -411,7 +385,7 @@ func agentPanelSurfaceFromDefinition(s *Service, definition AgentDefinition, sco
 		panel.Welcome = "这里提供当前账号已授权的平台对话能力。"
 	}
 	if definition.ReadOnly {
-		budgets.DefaultPermissionMode = "read_only"
+		budgets.DefaultPermissionMode = "request_approval"
 	} else {
 		budgets.DefaultPermissionMode = "auto"
 	}

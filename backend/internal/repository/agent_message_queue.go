@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -19,7 +20,7 @@ func (r *Repository) HasAgentMessageQueue() bool { return r.agentMessageQueueEna
 
 func (r *Repository) AgentMessageConversationOwned(userID, conversationID string) (bool, error) {
 	var count int64
-	err := r.db.Model(&model.CloudAgentExecution{}).Where("user_id = ? AND "+cloudAgentConversationIdentity+" = ?", userID, conversationID).Where("NOT EXISTS (SELECT 1 FROM agent_subagent_links l WHERE l.user_id = ? AND l.child_run_id = ?)", userID, conversationID).Count(&count).Error
+	err := r.db.Model(&model.CloudAgentExecution{}).Where("user_id = ? AND "+cloudAgentConversationIdentity+" = ?", userID, conversationID).Count(&count).Error
 	return count > 0, err
 }
 
@@ -93,19 +94,72 @@ func (r *Repository) observeAgentMessageQueue(run *model.CloudAgentExecution, pr
 			changed = changed || before != queue.AwaitingQuestionID
 		}
 	}
-	if isTerminalCloudAgentRunStatus(run.Status) && run.Status != "completed" && queue.LastSettledRunID != run.ID {
-		if err := r.InvalidateAgentMessageClaims(run.UserID, identity); err != nil {
-			return err
+	if isTerminalCloudAgentRunStatus(run.Status) {
+		if run.Status == "completed" {
+			// A finished turn leaves nothing to pause for: drop stale stop/failure
+			// hints so the next batch (including generation continuations) dispatches.
+			cleared, err := r.ClearIdlePausedQueueIfEmpty(run.UserID, identity, queue)
+			if err != nil {
+				return err
+			}
+			changed = changed || cleared
+		} else {
+			if queue.LastSettledRunID != run.ID {
+				if err := r.InvalidateAgentMessageClaims(run.UserID, identity); err != nil {
+					return err
+				}
+				queue.Paused = true
+				queue.PauseReason = "上一轮未完成"
+				queue.LastSettledRunID = run.ID
+				changed = true
+			}
+			// A question raised by a run that ended without completing can never be
+			// answered; keep it would deadlock every ordinary continuation.
+			changed = ClearStaleAwaitingQuestionForRun(queue, run) || changed
 		}
-		queue.Paused = true
-		queue.PauseReason = "上一轮未完成"
-		queue.LastSettledRunID = run.ID
-		changed = true
 	}
 	if changed {
 		return r.SaveAgentConversationQueue(queue)
 	}
 	return nil
+}
+
+// ClearIdlePausedQueueIfEmpty drops a pause left by a stop or a failed dispatch
+// once no queued/dispatching messages remain. Pending work keeps the pause so
+// an explicit interjection never releases the ordinary queue behind it.
+func (r *Repository) ClearIdlePausedQueueIfEmpty(userID, conversationID string, queue *model.AgentConversationQueue) (bool, error) {
+	if queue == nil || !queue.Paused {
+		return false, nil
+	}
+	var pending int64
+	if err := r.db.Model(&model.AgentQueuedMessage{}).Where("user_id = ? AND conversation_id = ? AND status IN ?", userID, conversationID, []string{"queued", "dispatching"}).Count(&pending).Error; err != nil {
+		return false, err
+	}
+	if pending > 0 {
+		return false, nil
+	}
+	queue.Paused = false
+	queue.PauseReason = ""
+	return true, nil
+}
+
+// ClearStaleAwaitingQuestionForRun releases the explicit-answer gate only when
+// the question belongs to a run that ended without completing (failed,
+// cancelled, rejected or stopped). Completed runs keep it on purpose.
+func ClearStaleAwaitingQuestionForRun(queue *model.AgentConversationQueue, run *model.CloudAgentExecution) bool {
+	if queue == nil || run == nil || queue.AwaitingQuestionID == "" {
+		return false
+	}
+	if queue.QuestionRunID != "" {
+		if queue.QuestionRunID != run.ID {
+			return false
+		}
+	} else if !strings.HasPrefix(queue.AwaitingQuestionID, run.ID+":") {
+		return false
+	}
+	queue.AwaitingQuestionID = ""
+	queue.QuestionRunID = ""
+	return true
 }
 
 // The caller has prepared an ordinary admission without writing it. Bind the
@@ -116,17 +170,8 @@ func (r *Repository) CommitAgentMessageAdmission(message model.AgentQueuedMessag
 		if err != nil {
 			return err
 		}
-		if row.Status != "dispatching" || row.DispatchToken != message.DispatchToken || row.Revision != message.Revision || row.LeaseUntil == nil || !row.LeaseUntil.After(time.Now().UTC()) || latest.ID != row.DispatchParentID || (q.Paused && !row.DispatchRequested) {
-			return ErrCreationConflict
-		}
-		if q.AwaitingQuestionID != "" && (row.ReplyToQuestionID != q.AwaitingQuestionID || q.QuestionRunID != latest.ID) {
-			return ErrAgentMessageQuestionPending
-		}
-		if row.ReplyToQuestionID != "" && row.ReplyToQuestionID != q.AwaitingQuestionID {
-			return ErrCreationConflict
-		}
-		if admission.Execution.ParentID != latest.ID || admission.Execution.UserID != row.UserID || admission.Execution.CanvasID != row.CanvasID || admission.Execution.ConversationID != row.ConversationID {
-			return ErrCreationConflict
+		if err = validateQueuedAdmission(row, message, q, latest, admission); err != nil {
+			return err
 		}
 		usage, err := tx.UserStorageUsage(row.UserID)
 		if err != nil {
@@ -146,8 +191,34 @@ func (r *Repository) CommitAgentMessageAdmission(message model.AgentQueuedMessag
 			q.AwaitingQuestionID = ""
 			q.QuestionRunID = ""
 		}
+		// This admission may be the explicit recovery a stopped queue was waiting
+		// for; clear the stale pause once it is the last pending message.
+		if _, err = tx.ClearIdlePausedQueueIfEmpty(message.UserID, message.ConversationID, q); err != nil {
+			return err
+		}
 		return tx.SaveAgentConversationQueue(q)
 	})
+}
+
+// validateQueuedAdmission keeps the claim, pause, question and ownership
+// checks out of the transaction closure so each branch stays reviewable.
+func validateQueuedAdmission(row *model.AgentQueuedMessage, message model.AgentQueuedMessage, q *model.AgentConversationQueue, latest *model.CloudAgentExecution, admission CloudAgentAdmission) error {
+	if row.Status != "dispatching" || row.DispatchToken != message.DispatchToken || row.Revision != message.Revision || latest == nil || admission.Execution == nil {
+		return ErrCreationConflict
+	}
+	if row.LeaseUntil == nil || !row.LeaseUntil.After(time.Now().UTC()) || latest.ID != row.DispatchParentID || (q.Paused && !row.DispatchRequested) {
+		return ErrCreationConflict
+	}
+	if q.AwaitingQuestionID != "" && (row.ReplyToQuestionID != q.AwaitingQuestionID || q.QuestionRunID != latest.ID) {
+		return ErrAgentMessageQuestionPending
+	}
+	if row.ReplyToQuestionID != "" && row.ReplyToQuestionID != q.AwaitingQuestionID {
+		return ErrCreationConflict
+	}
+	if admission.Execution.ParentID != latest.ID || admission.Execution.UserID != row.UserID || admission.Execution.CanvasID != row.CanvasID || admission.Execution.ConversationID != row.ConversationID {
+		return ErrCreationConflict
+	}
+	return nil
 }
 
 // admitQueuedMessageRun binds the admitted run to the queued message and, for a
@@ -207,15 +278,25 @@ func (r *Repository) WithAgentConversation(userID, conversationID string, fn fun
 		} else if err != nil {
 			return err
 		}
-		if latest.Status != "completed" && isTerminalCloudAgentRunStatus(latest.Status) && queue.LastSettledRunID != latest.ID {
-			if err = writer.InvalidateAgentMessageClaims(userID, conversationID); err != nil {
-				return err
+		if latest.Status != "completed" && isTerminalCloudAgentRunStatus(latest.Status) {
+			changed := false
+			if queue.LastSettledRunID != latest.ID {
+				if err = writer.InvalidateAgentMessageClaims(userID, conversationID); err != nil {
+					return err
+				}
+				queue.Paused = true
+				queue.PauseReason = "上一轮未完成"
+				queue.LastSettledRunID = latest.ID
+				changed = true
 			}
-			queue.Paused = true
-			queue.PauseReason = "上一轮未完成"
-			queue.LastSettledRunID = latest.ID
-			if err = writer.SaveAgentConversationQueue(queue); err != nil {
-				return err
+			// The stopped/failed run cannot answer its own question anymore.
+			if ClearStaleAwaitingQuestionForRun(queue, latest) {
+				changed = true
+			}
+			if changed {
+				if err = writer.SaveAgentConversationQueue(queue); err != nil {
+					return err
+				}
 			}
 		}
 		return fn(writer, queue, latest)
@@ -323,7 +404,9 @@ func (r *Repository) InsertAgentQueuedMessage(row *model.AgentQueuedMessage, que
 }
 
 func (r *Repository) UpdateAgentQueuedMessageBody(row *model.AgentQueuedMessage, requestJSON, prompt string) error {
-	result := r.db.Model(&model.AgentQueuedMessage{}).Where("id = ? AND user_id = ? AND revision = ? AND status = ?", row.ID, row.UserID, row.Revision, "queued").Updates(map[string]any{"request_json": requestJSON, "prompt": prompt, "last_error": "", "revision": gorm.Expr("revision + 1"), "updated_at": time.Now().UTC()})
+	// An edit is the user's recovery action: give the row the full retry budget
+	// and drop the prior backoff so a corrected prompt dispatches immediately.
+	result := r.db.Model(&model.AgentQueuedMessage{}).Where("id = ? AND user_id = ? AND revision = ? AND status = ?", row.ID, row.UserID, row.Revision, "queued").Updates(map[string]any{"request_json": requestJSON, "prompt": prompt, "last_error": "", "attempts": 0, "next_attempt_at": nil, "revision": gorm.Expr("revision + 1"), "updated_at": time.Now().UTC()})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -334,17 +417,26 @@ func (r *Repository) UpdateAgentQueuedMessageBody(row *model.AgentQueuedMessage,
 	row.Prompt = prompt
 	row.Revision++
 	row.LastError = ""
+	row.Attempts = 0
+	row.NextAttemptAt = nil
 	return nil
 }
 
 func (r *Repository) PromoteAgentQueuedMessage(row *model.AgentQueuedMessage) error {
-	result := r.db.Model(&model.AgentQueuedMessage{}).Where("id = ? AND user_id = ? AND revision = ? AND status = ?", row.ID, row.UserID, row.Revision, "queued").Updates(map[string]any{"mode": "interject", "dispatch_requested": true, "last_error": "", "next_attempt_at": nil, "revision": gorm.Expr("revision + 1"), "updated_at": time.Now().UTC()})
+	// Promotion is an explicit resend: reset attempts together with the backoff,
+	// otherwise a previously exhausted row fails as terminal on its next conflict.
+	result := r.db.Model(&model.AgentQueuedMessage{}).Where("id = ? AND user_id = ? AND revision = ? AND status = ?", row.ID, row.UserID, row.Revision, "queued").Updates(map[string]any{"mode": "interject", "dispatch_requested": true, "last_error": "", "attempts": 0, "next_attempt_at": nil, "revision": gorm.Expr("revision + 1"), "updated_at": time.Now().UTC()})
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected != 1 {
 		return ErrCreationConflict
 	}
+	row.Mode = "interject"
+	row.DispatchRequested = true
+	row.LastError = ""
+	row.Attempts = 0
+	row.NextAttemptAt = nil
 	return nil
 }
 func (r *Repository) ClaimAgentQueuedMessage(row *model.AgentQueuedMessage, token, parentID string, until time.Time) error {

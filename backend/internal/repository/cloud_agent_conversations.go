@@ -24,7 +24,6 @@ func (r *Repository) CloudAgentConversations(userID, canvasID string, before *Cl
 		e.scope_type, e.scope_id, e.agent_definition_id, e.agent_context_version,
 		EXISTS (SELECT 1 FROM cloud_agent_executions a WHERE a.user_id = e.user_id AND COALESCE(NULLIF(a.conversation_id, ''), a.id) = COALESCE(NULLIF(e.conversation_id, ''), e.id) AND a.archived_at IS NOT NULL) AS conversation_archived`).
 		Where("e.user_id = ?", userID).
-		Where("NOT EXISTS (SELECT 1 FROM agent_subagent_links l WHERE l.user_id = e.user_id AND l.child_run_id = COALESCE(NULLIF(e.conversation_id, ''), e.id))").
 		Where(`NOT EXISTS (SELECT 1 FROM cloud_agent_executions n WHERE n.user_id = e.user_id
 			AND COALESCE(NULLIF(n.conversation_id, ''), n.id) = COALESCE(NULLIF(e.conversation_id, ''), e.id)
 			AND (n.created_at > e.created_at OR (n.created_at = e.created_at AND n.id > e.id)))`)

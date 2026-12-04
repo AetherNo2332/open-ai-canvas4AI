@@ -282,7 +282,6 @@ var schemaMigrations = []migration{
 	{version: mediaVersionsMigrationVersion, name: "media_versions_to_metadata", checksum: mediaVersionsChecksum, apply: migrateMediaVersionsToMetadata},
 	{version: mediaVersionBindingMigrationVersion, name: "canvas_task_binding_media_version", checksum: mediaVersionBindingChecksum, apply: migrateMediaVersionBinding},
 	{version: lessonsToMemoryMigrationVersion, name: "fork_lessons_to_memory_document", checksum: lessonsToMemoryChecksum, apply: migrateLessonsToMemoryDocument},
-	{version: subagentWritePermissionsMigrationVersion, name: "fork_subagent_write_permissions", checksum: subagentWritePermissionsChecksum, apply: migrateSubagentWritePermissions},
 }
 
 // migrateUserGroupsPricingCurrency 增加用户分组、分组渠道绑定，以及模型计价货币、充值商品货币和账单分组快照列。

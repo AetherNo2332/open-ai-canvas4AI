@@ -33,6 +33,7 @@ func compileCloudAgentTools(req CloudAgentRequest) []map[string]any {
 	}
 	c.addControlTools()
 	if len(req.ContextScope) > 0 {
+		c.addConversationTools(req)
 		c.addCanvasReadTools(req)
 	}
 	c.add("task_get", cloudAgentToolText("task_get"), map[string]any{"taskId": str(cloudAgentToolText("parameter_022"))}, "taskId")
@@ -47,7 +48,7 @@ func compileCloudAgentTools(req CloudAgentRequest) []map[string]any {
 	if req.VisionEnabled && len(req.ContextScope) > 0 {
 		c.add("canvas_inspect_image", cloudAgentToolText("canvas_inspect_image"), map[string]any{"nodeId": str(cloudAgentToolText("parameter_023")), "refresh": map[string]any{"type": "boolean", "description": "true：在每图和本轮预算内重新附送真实图片，单图也有效；已保存摘要仍可重看，重复时 repeat=true"}, "purpose": map[string]any{"type": "string", "enum": []string{"inspect", "compare"}, "description": "默认 inspect 读取指定节点；compare 在同一工具批次逐个读取待对比节点，仍遵守图片数量和成本预算"}}, "nodeId")
 	}
-	if req.PermissionMode != "read_only" && req.subagent == nil && (req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview) {
+	if !req.readOnlyProfile && (req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview) {
 		c.addMemoryTool()
 	}
 	if len(req.ContextScope) > 0 {
@@ -59,16 +60,10 @@ func compileCloudAgentTools(req CloudAgentRequest) []map[string]any {
 			c.addStoryboardTools(req)
 		}
 	}
-	if req.PermissionMode != "read_only" && len(req.ContextScope) > 0 {
+	if !req.readOnlyProfile && len(req.ContextScope) > 0 {
 		c.addCanvasWriteTools(req)
 		c.addGenerationTools()
 		c.addBatchProductionTools()
-	}
-	if req.SubagentEnabled && req.subagent == nil {
-		c.addSubagentParentTools()
-	}
-	if req.subagent != nil {
-		c.addSubagentChildTools(req.subagent.WriteGranted)
 	}
 	return c.tools
 }
@@ -79,17 +74,48 @@ func (c *cloudAgentToolCompiler) addControlTools() {
 	c.add("plan_update", cloudAgentToolText("plan_update"),
 		map[string]any{"items": map[string]any{"type": "array", "maxItems": 20, "items": map[string]any{"type": "object", "properties": map[string]any{"id": str(cloudAgentToolText("parameter_001")), "title": str(cloudAgentToolText("parameter_002")), "status": map[string]any{"type": "string", "enum": []string{"pending", "doing", "done"}}}, "required": []string{"id", "title", "status"}, "additionalProperties": false}}},
 		"items")
+	fieldOption := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"label":       str("候选文字"),
+			"detail":      str("补充说明"),
+			"recommended": map[string]any{"type": "boolean"},
+		},
+		"required": []string{"label"}, "additionalProperties": false,
+	}
 	c.add("ask_user", cloudAgentToolText("ask_user"),
 		map[string]any{
 			"question": str(cloudAgentToolText("parameter_003")),
-			"options": map[string]any{"type": "array", "minItems": 2, "maxItems": 6, "items": map[string]any{
+			"options": map[string]any{"type": "array", "minItems": 2, "maxItems": cloudAgentAskUserMaxOptions, "items": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"label": str(cloudAgentToolText("parameter_004")), "detail": str(cloudAgentToolText("parameter_005"))},
 				"required":   []string{"label"}, "additionalProperties": false,
 			}},
-			"allowFreeform": map[string]any{"type": "boolean", "description": cloudAgentToolText("parameter_006")},
+			"fields": map[string]any{
+				"type": "array", "maxItems": cloudAgentAskUserMaxFields,
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"id":           str("字段 ID"),
+						"title":        str("标题"),
+						"type":         map[string]any{"type": "string", "enum": []string{"segmented", "single_select", "multi_select", "textarea", "text"}},
+						"required":     map[string]any{"type": "boolean"},
+						"allowCustom":  map[string]any{"type": "boolean"},
+						"section":      str("分组"),
+						"defaultValue": map[string]any{},
+						"placeholder":  str("输入提示"),
+						"options":      map[string]any{"type": "array", "maxItems": cloudAgentAskUserMaxFieldOptions, "items": fieldOption},
+					},
+					"required": []string{"id", "title", "type"}, "additionalProperties": false,
+				},
+			},
+			"round":               map[string]any{"type": "integer", "minimum": 1},
+			"maxRounds":           map[string]any{"type": "integer", "minimum": 1},
+			"previousQuestionIds": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"recordDecision":      map[string]any{"type": "boolean"},
+			"allowFreeform":       map[string]any{"type": "boolean", "description": cloudAgentToolText("parameter_006")},
 		},
-		"question", "options")
+		"question")
 	c.add("finish_run", cloudAgentToolText("finish_run"),
 		map[string]any{
 			"summary": str(cloudAgentToolText("parameter_007")),
@@ -105,15 +131,39 @@ func (c *cloudAgentToolCompiler) addControlTools() {
 		"summary")
 }
 
-// addCanvasReadTools adds the canvas read tools; director is read-only under read_only permission.
+// addConversationTools adds the flat conversation family. Status is readable in
+// every mode; create and send write another run and stay out of read-only profiles.
+func (c *cloudAgentToolCompiler) addConversationTools(req CloudAgentRequest) {
+	str := cloudAgentToolStringSchema
+	c.add("conversation_status", "列出本会话创建的子会话：每项只有 name 与 state（running=还在跑，waiting_approval=卡在审批等人点，done=已结束，unknown=查不到）。不返回正文，要正文让子会话回报。仅行动前一次性核查，不要轮询。", map[string]any{})
+	if req.readOnlyProfile {
+		return
+	}
+	c.add("conversation_create", "创建专职子会话并立刻起一轮（独立上下文，适合把一个环节整个交出去）。focusNodeTitles 写上游节点标题（如「第 3 集正文」），首轮自动预读正文，无需先取 ID。返回 conversationName；创建后直接结束本轮，不要轮询。", map[string]any{
+		"name":            str("语义化短名（≤24 字符，如：分镜处理），不接受随机字符串"),
+		"prompt":          str("第一条消息：写清目标与「完成后用会话消息发送工具回报给谁」"),
+		"taskProfile":     str("可选子工序配方名：当前基座尚未回植 preset，传入会被明确拒绝"),
+		"skillIds":        map[string]any{"type": "array", "maxItems": 8, "items": str("要挂载的技能 ID；不传即不挂载，不继承本会话技能"), "description": "按需挂载或留空"},
+		"focusNodeTitles": map[string]any{"type": "array", "items": str("子会话首轮聚焦的画布节点标题，如「第 3 集正文」「BIB-01」；服务端解析成真实节点 ID")},
+		"prewarm":         map[string]any{"type": "string", "description": "可选：子会话开工前的多行只读命令程序；当前基座尚未回植 prewarm，传入会被明确拒绝"},
+	}, "name", "prompt")
+	c.add("conversation_send", "向另一会话发消息（≤4000 字符）：to 与 toParent 二选一，不能发给自己或跨画布。已结束按 continueTurn 决定是否新起一轮（新计费）。", map[string]any{
+		"to":           str("目标会话 name"),
+		"toParent":     map[string]any{"type": "boolean"},
+		"text":         str("消息正文"),
+		"continueTurn": map[string]any{"type": "boolean", "description": "默认 true：目标已结束时新起一轮（新计费）；false 只入队"},
+	}, "text")
+}
+
+// addCanvasReadTools adds the canvas read tools; director is read-only for read-only profiles.
 func (c *cloudAgentToolCompiler) addCanvasReadTools(req CloudAgentRequest) {
 	str := cloudAgentToolStringSchema
-	directorReadOnly := req.PermissionMode == "read_only"
+	directorReadOnly := req.readOnlyProfile
 	c.add("director", cloudAgentToolText("director"), cloudAgentDirectorToolSchema(directorReadOnly), "action")
 	c.add("canvas_list_node_types", "查询可创建节点和可编辑字段。传 nodeType 返回该类型的完整字段 schema；编辑复杂内容前先查字段合同。", map[string]any{"nodeType": str("可选节点类型；空值列出摘要")})
 	c.add("canvas_list_assets", "搜索当前用户素材库，返回可用于绑定的 assetId、标题和类型，不暴露下载凭证。", map[string]any{"query": str("可选搜索文字"), "kind": map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "text"}}, "page": map[string]any{"type": "integer", "minimum": 1}})
 	c.add("shortplay_list_assets", "当前集画布所属短剧项目的资产库：角色/道具/场景的项目内整数 id、设定、外貌、音色与图/音状态；非集画布返回 linked=false。只读，不含下载凭证。", map[string]any{"query": str("可选搜索文字，匹配名称与别名"), "kind": map[string]any{"type": "string", "enum": []string{"character", "prop", "scene"}}, "page": map[string]any{"type": "integer", "minimum": 1}})
-	c.add("canvas_read_content", "分页读取节点正文或分镜行文本。分镜续读须同时指定 rowId 和 field。offset/limit 是 Unicode 字符计数；hasMore=false 才表示读到末尾。返回 snapshotHash 可用于精确编辑。", map[string]any{
+	c.add("canvas_read_content", "分页读取节点正文或分镜行文本。分镜续读须同时指定 rowId 和 field。offset/limit 是 Unicode 字符计数；hasMore=false 才表示读到末尾；返回内容可用于精确编辑。", map[string]any{
 		"nodeId": str("当前画布节点 ID"), "rowId": str("分镜行 ID，普通正文省略"), "field": map[string]any{"type": "string", "enum": append([]string{"content", "composerContent"}, cloudAgentStoryboardTextFields...)},
 		"offset": map[string]any{"type": "integer", "minimum": 0}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 16000},
 	}, "nodeId")
@@ -133,8 +183,7 @@ func (c *cloudAgentToolCompiler) addCanvasReadTools(req CloudAgentRequest) {
 		"includeRelated":   map[string]any{"type": "boolean", "description": cloudAgentToolText("parameter_086")},
 	})
 	c.add("canvas", cloudAgentToolText("canvas"), map[string]any{
-		"command":      str("命令行：pwd/ls/cat/grep/wc/head/tail/find/help/log/preset 只读；new/dup/mv/rm/edit/sed 与 cat > 写画布；run 按节点字段批量生成并走批次审批。支持 &&、;、换行与 cat/head/tail 管道；rm 任何权限模式都要审批"),
-		"snapshotHash": str("写命令使用的画布快照；审批前服务端会固化。只读命令可省略"),
+		"command": str("命令行：pwd/ls/cat/grep/wc/head/tail/find/help/log/preset 只读；new/dup/mv/rm/edit/sed 与 cat > 写画布；run 按节点字段批量生成并走批次审批。支持 &&、;、换行与 cat/head/tail 管道；rm 任何权限模式都要审批"),
 	}, "command")
 	c.add("canvas_read_batch_table", cloudAgentToolText("canvas_read_batch_table"), map[string]any{"nodeId": str(cloudAgentToolText("parameter_013")), "offset": map[string]any{"type": "integer", "minimum": 0}}, "nodeId")
 }
@@ -171,10 +220,10 @@ func (c *cloudAgentToolCompiler) addStoryboardTools(req CloudAgentRequest) {
 func (c *cloudAgentToolCompiler) addStoryboardPlanTool(req CloudAgentRequest) {
 	str := cloudAgentToolStringSchema
 	readFields := append([]string{"durationSeconds", "locked", "mediaReview"}, cloudAgentStoryboardTextFields...)
-	c.add("storyboard", "read 读取原表及快照。先用 ask_user 确认拆镜方案，再用 write_rows 批量写回原表，保留锁定行及产物。split/resplit 供明确要求的旧流程。", map[string]any{
+	c.add("storyboard", "read 读取原表及当前状态。先用 ask_user 确认拆镜方案，再用 write_rows 批量写回原表，保留锁定行及产物。split/resplit 供明确要求的旧流程。", map[string]any{
 		"action": map[string]any{"type": "string", "enum": []string{"read", "write_rows", "split", "resplit", "update", "lock", "unlock", "set_assets", "add_assets", "remove_assets", "upsert_assets", "set_references", "add_references", "remove_references", "bind_output", "unbind_output"}},
-		"nodeId": str("分镜节点 ID"), "snapshotHash": str("update 或资产/绑定写入使用的最新画布快照"),
-		"rowId": str("单个真实 rowId"), "rowIds": map[string]any{"type": "array", "maxItems": 100, "uniqueItems": true, "items": str("真实分镜 rowId")},
+		"nodeId": str("分镜节点 ID"),
+		"rowId":  str("单个真实 rowId"), "rowIds": map[string]any{"type": "array", "maxItems": 100, "uniqueItems": true, "items": str("真实分镜 rowId")},
 		"view": map[string]any{"type": "string", "enum": []string{"creative", "summary", "bindings", "full"}}, "mode": map[string]any{"type": "string", "enum": []string{"image", "video"}},
 		"offset": map[string]any{"type": "integer", "minimum": 0}, "rows": map[string]any{"type": "integer", "minimum": 1, "maximum": 100},
 		"fields":           map[string]any{"type": "array", "minItems": 1, "maxItems": len(readFields), "uniqueItems": true, "items": map[string]any{"type": "string", "enum": readFields}},
@@ -189,7 +238,7 @@ func (c *cloudAgentToolCompiler) addStoryboardPlanTool(req CloudAgentRequest) {
 		"patch":        cloudAgentStoryboardPatchSchema(), "assets": cloudAgentStoryboardAssetsSchema(), "references": map[string]any{"type": "array", "maxItems": 100, "items": str("画布节点 ID 或唯一名称")}, "referenceNodeIds": map[string]any{"type": "array", "maxItems": 100, "items": str("画布节点 ID")},
 		"outputMode": map[string]any{"type": "string", "enum": []string{"image", "video"}}, "outputNodeId": str("绑定或解除产物时的节点 ID"),
 	}, "action", "nodeId")
-	if req.PermissionMode == "read_only" {
+	if req.readOnlyProfile {
 		cloudAgentReadOnlyStoryboardSchema(c.tools[len(c.tools)-1])
 	}
 }
@@ -199,14 +248,14 @@ func (c *cloudAgentToolCompiler) addStoryboardPlanTool(req CloudAgentRequest) {
 // model catalog. 分镜表开关关闭时它们必须照常提供。
 func (c *cloudAgentToolCompiler) addStoryboardIndependentTools(req CloudAgentRequest) {
 	str := cloudAgentToolStringSchema
-	if req.PermissionMode == "read_only" {
+	if req.readOnlyProfile {
 		return
 	}
 	for _, name := range []string{"canvas_undo", "canvas_redo"} {
-		c.add(name, "撤销或重做本次运行的最新画布变更；画布有后续修改时返回冲突。已提交生成任务和费用不可撤销。", map[string]any{"snapshotHash": str("当前画布快照")}, "snapshotHash")
+		c.add(name, "撤销或重做本次运行的最新画布变更；画布有后续修改时返回冲突。已提交生成任务和费用不可撤销。", map[string]any{})
 	}
 	c.add("shortplay_asset", cloudAgentToolText("shortplay_asset"), cloudAgentShortplayAssetSchema(), "action")
-	c.add("canvas_bind_asset", "用当前用户素材库的 assetId 替换匹配类型节点的内容；先读取画布并查询素材，不接受任意 URL。运行中的生成节点不能替换。", map[string]any{"snapshotHash": str("最新画布快照"), "nodeId": str("目标节点 ID"), "assetId": str("素材库 ID")}, "snapshotHash", "nodeId", "assetId")
+	c.add("canvas_bind_asset", "用当前用户素材库的 assetId 替换匹配类型节点的内容；先读取画布并查询素材，不接受任意 URL。运行中的生成节点不能替换。", map[string]any{"nodeId": str("目标节点 ID"), "assetId": str("素材库 ID")}, "nodeId", "assetId")
 	c.add("model_list", cloudAgentToolText("model_list")+" 分镜可传 storyboardRowIds 批量查询；相同实际输入能力合并为一份模型列表，逐行返回问题。", map[string]any{"mode": map[string]any{"type": "string", "enum": cloudAgentGenerationModeNames()}, "referenceNodeIds": map[string]any{"type": "array", "maxItems": 16, "items": str(cloudAgentToolText("parameter_045"))}, "storyboardNodeId": str("分镜表节点 ID，与 storyboardRowId 或 storyboardRowIds 同时传入，输入从行读取"), "storyboardRowId": str("分镜行 ID"), "storyboardRowIds": map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": map[string]any{"type": "string", "minLength": 1}}})
 }
 
@@ -215,7 +264,6 @@ func (c *cloudAgentToolCompiler) addCanvasWriteTools(req CloudAgentRequest) {
 	str := cloudAgentToolStringSchema
 	c.add("canvas_create_character", "把就绪图片打包成角色卡并保存媒体来源；自动分配节点 ID 和位置。可分别指定定妆主图和三视图，单图时明确复用。按权限审批。已有同名卡先复用；definition 只填有依据的设定。", cloudAgentCharacterCreateSchema(), "name")
 	c.add("canvas_edit_batch_table", cloudAgentToolText("canvas_edit_batch_table"), map[string]any{
-		"snapshotHash": str(cloudAgentToolText("parameter_052")),
 		"nodeId":       str(cloudAgentToolText("parameter_013")),
 		"action":       map[string]any{"type": "string", "enum": []string{"append", "update", "remove", "set_operation", "set_concurrency", "add_reference_column", "remove_reference_column", "set_global_prompt"}},
 		"rowId":        str(cloudAgentToolText("parameter_054")),
@@ -223,7 +271,7 @@ func (c *cloudAgentToolCompiler) addCanvasWriteTools(req CloudAgentRequest) {
 		"operation":    map[string]any{"type": "string", "enum": []string{"try_on", "creative"}},
 		"concurrency":  map[string]any{"type": "integer", "enum": []int{1, 5, 10}},
 		"globalPrompt": str(cloudAgentToolText("parameter_055")),
-	}, "snapshotHash", "nodeId", "action")
+	}, "nodeId", "action")
 	opProperties := map[string]any{
 		"type":         map[string]any{"type": "string", "enum": []string{"add_node", "update_node", "delete_node", "duplicate_node", "set_parent", "replace_text", "reorder_nodes", "reorder_rows", "use_media_version", "extract_media_version"}},
 		"versionId":    str("media_versions 返回的版本 id"),
@@ -233,8 +281,6 @@ func (c *cloudAgentToolCompiler) addCanvasWriteTools(req CloudAgentRequest) {
 		"title":        str(cloudAgentToolText("parameter_058")),
 		"content":      str(cloudAgentToolText("parameter_059")),
 		"patch":        cloudAgentPatchSchema(),
-		"x":            map[string]any{"type": "number"},
-		"y":            map[string]any{"type": "number"},
 		"sourceNodeId": str("复制来源节点；id 是副本的新 ID"),
 		"parentId":     str("父容器 ID；空字符串表示脱离容器"),
 		"match":        map[string]any{"type": "string", "minLength": 1, "maxLength": 16000},
@@ -260,22 +306,7 @@ func (c *cloudAgentToolCompiler) addCanvasWriteTools(req CloudAgentRequest) {
 			{"properties": map[string]any{"type": map[string]any{"const": "extract_media_version"}}, "required": []string{"versionId", "nodeId"}},
 		},
 	}
-	c.add("canvas_apply_ops", cloudAgentToolText("canvas_apply_ops"), map[string]any{"snapshotHash": str(cloudAgentToolText("parameter_062")), "ops": map[string]any{"type": "array", "maxItems": 20, "items": opItem}}, "snapshotHash", "ops")
-	c.add("canvas_arrange_nodes", cloudAgentToolText("canvas_arrange_nodes"), map[string]any{
-		"snapshotHash": str(cloudAgentToolText("parameter_063")),
-		"nodeIds":      map[string]any{"type": "array", "maxItems": cloudAgentArrangeMaxNodes, "items": str(cloudAgentToolText("parameter_064"))},
-		"mode":         map[string]any{"type": "string", "enum": []any{"auto", "flow", "byType", "row", "column", "grid"}, "description": cloudAgentToolText("parameter_065")},
-		"groups": map[string]any{"type": "array", "maxItems": cloudAgentArrangeMaxGroups, "items": map[string]any{
-			"type": "object", "properties": map[string]any{
-				"label":   str(cloudAgentToolText("parameter_066")),
-				"nodeIds": map[string]any{"type": "array", "maxItems": cloudAgentArrangeMaxNodes, "items": str(cloudAgentToolText("parameter_067"))},
-				"mode":    map[string]any{"type": "string", "enum": []any{"byType", "flow", "row", "column", "grid"}},
-			}, "required": []string{"nodeIds"}, "additionalProperties": false,
-		}},
-		"align":  map[string]any{"type": "string", "enum": []any{"left", "centerX", "right", "top", "centerY", "bottom", "distributeX", "distributeY"}},
-		"gap":    map[string]any{"type": "number", "minimum": 0, "maximum": cloudAgentArrangeMaxGap, "description": cloudAgentToolText("parameter_068")},
-		"dryRun": map[string]any{"type": "boolean", "description": cloudAgentToolText("parameter_069")},
-	}, "snapshotHash")
+	c.add("canvas_apply_ops", cloudAgentToolText("canvas_apply_ops"), map[string]any{"ops": map[string]any{"type": "array", "maxItems": 20, "items": opItem}}, "ops")
 }
 
 // addGenerationTools adds media generation and background batch tools.
@@ -287,48 +318,6 @@ func (c *cloudAgentToolCompiler) addGenerationTools() {
 		"mode": map[string]any{"type": "string", "enum": cloudAgentGenerationModeNames()}, "prompt": str(cloudAgentToolText("parameter_070")),
 		"selectionId": str(cloudAgentToolText("model_selection_id")), "logicalModelId": str(cloudAgentToolText("parameter_071")), "channelId": str(cloudAgentToolText("parameter_038")), "channelModelKey": str(cloudAgentToolText("parameter_039")),
 		"durationSeconds": map[string]any{"type": "integer", "minimum": 0}, "size": str(cloudAgentToolText("parameter_074")), "quality": str(cloudAgentToolText("parameter_075")), "imageResolution": str("图片模型的分辨率档位，与模型目录一致"), "videoGenerateAudio": map[string]any{"type": "boolean", "description": cloudAgentToolText("parameter_076")},
-		"snapshotHash": str(cloudAgentToolText("parameter_077")), "nodeId": str(cloudAgentToolText("parameter_078")), "title": str(cloudAgentToolText("parameter_079")), "sourceNodeId": str(cloudAgentToolText("parameter_080")), "referenceNodeIds": map[string]any{"type": "array", "maxItems": 16, "items": str(cloudAgentToolText("parameter_081"))}, "referenceTransientIds": map[string]any{"type": "array", "maxItems": 4, "items": str(cloudAgentToolText("parameter_082"))},
+		"nodeId": str(cloudAgentToolText("parameter_078")), "title": str(cloudAgentToolText("parameter_079")), "sourceNodeId": str(cloudAgentToolText("parameter_080")), "referenceNodeIds": map[string]any{"type": "array", "maxItems": 16, "items": str(cloudAgentToolText("parameter_081"))}, "referenceTransientIds": map[string]any{"type": "array", "maxItems": 4, "items": str(cloudAgentToolText("parameter_082"))},
 	}, "mode")
-}
-
-// addSubagentParentTools adds the tools a parent Agent uses to manage children.
-func (c *cloudAgentToolCompiler) addSubagentParentTools() {
-	c.add("spawn_subagent", "Create one independent child Agent with a name, role label and concrete objective. write=true 申请写入权限：仅当父运行权限为 auto/request_approval 且画布开启子代理写授权时授予；授予后子代理继承父权限模式，预算按父剩余积分切分（maxCredits 可进一步收紧）。", map[string]any{
-		"name":         map[string]any{"type": "string", "maxLength": maxDynamicSubagentNameRunes},
-		"role":         map[string]any{"type": "string", "maxLength": maxDynamicSubagentRoleRunes},
-		"objective":    map[string]any{"type": "string", "maxLength": maxDynamicSubagentObjectiveRunes},
-		"instructions": map[string]any{"type": "string", "maxLength": maxDynamicSubagentObjectiveRunes},
-		"maxSteps":     map[string]any{"type": "integer", "minimum": 0, "maximum": 20},
-		"write":        map[string]any{"type": "boolean", "description": "申请写入权限；默认 false（只读）。回执 writeGranted/writeReason 说明授予结果"},
-		"maxCredits":   map[string]any{"type": "number", "minimum": 0, "maximum": 1e7, "description": "可选：为子代理单独收紧积分预算上限，不超过父当前可划份额"},
-	}, "name", "role", "objective")
-	c.add("wait_subagents", "Wait until the parent Agent's active children report a result.", map[string]any{})
-	c.add("message_subagent", "Send a bounded instruction or clarification to one child Agent.", map[string]any{
-		"linkId": map[string]any{"type": "string"}, "text": map[string]any{"type": "string", "maxLength": 4000},
-	}, "linkId", "text")
-	c.add("subagent_status", "Read the current status of the parent Agent's children.", map[string]any{})
-}
-
-// addSubagentChildTools adds child-to-parent tools and removes tools a child may
-// not call. 写型子代理（WriteGranted）保留画布写入与生成工具，其余照旧剔除。
-func (c *cloudAgentToolCompiler) addSubagentChildTools(writeGranted bool) {
-	c.add("send_parent_message", "Send a structured progress, question or result message to the parent Agent.", map[string]any{
-		"kind": map[string]any{"type": "string", "enum": []any{"progress", "question", "partial_result", "final_result", "error"}},
-		"text": map[string]any{"type": "string", "maxLength": 4000},
-	}, "kind", "text")
-	c.add("finish_subagent", "Finish this child Agent task and report the final result to the parent.", map[string]any{
-		"summary": map[string]any{"type": "string", "maxLength": 4000},
-	}, "summary")
-	filtered := c.tools[:0]
-	for _, tool := range c.tools {
-		name := stringField(tool["function"].(map[string]any), "name")
-		if name == "finish_run" || name == "ask_user" || name == "spawn_subagent" || name == "wait_subagents" || name == "message_subagent" || name == "subagent_status" {
-			continue
-		}
-		if !writeGranted && cloudAgentWrite(name) {
-			continue
-		}
-		filtered = append(filtered, tool)
-	}
-	c.tools = filtered
 }

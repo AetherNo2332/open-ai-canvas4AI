@@ -33,14 +33,14 @@ metadata:
 | 生成或编辑媒体 | 读节点 → `model_list` → `generate_media` |
 | 识字、理解画面 | `canvas_inspect_image` → 用模型多模态能力分析 |
 | 拆透明图层、标注、修改画面 | 读原图 → 写明目标与保留项 → `model_list` → `generate_media`（图片模式、真实参考 ID） |
-| 整理节点位置 | 读快照 → 本轮提供的 `canvas_arrange_nodes`；替代操作仍须具备写权限 |
+| 整理节点位置 | 告知用户在画布上手工调整；Agent 不提供布局工具，也不写坐标 |
 
 工具名和参数以本轮提供的 schema 为准。`agent_tools_*` 是分类名，不能当工具调用；连线由服务端按引用字段派生，`canvas_apply_ops.ops` 没有 `connect_nodes`／`update_connection`／`delete_connection`，也不要传 `fromNodeId`／`toNodeId`／端口字段。不要调用不存在的 `canvas_node_types`，节点能力工具叫 `canvas_list_node_types`。工具未提供时说明当前能力缺口，不猜替代 API。
 
 ## 一次操作的闭环
 
 1. **读目标**：首次 `canvas_get_state {}`。关系检查选 `view=references`；正文按 `nextRead` 续读，编辑富文本才选 `view=edit`。分镜默认 `creative` 看创作和有效输入，`summary` 扫描缺口，只有覆盖完整才能总结整表。不能用局部读取外推全局。
-2. **读能力**：创建或声明引用前查 `canvas_list_node_types`（其 referenceContract 说明引用写哪些字段）；结构化行用专用 read 取得真实 `rowId`、列 ID 和最新 `snapshotHash`。需要判断画面时读取实际图片，不能凭节点标题描述画面。
+2. **读能力**：创建或声明引用前查 `canvas_list_node_types`（其 referenceContract 说明引用写哪些字段）；结构化行用专用 read 取得真实 `rowId`、列 ID 和当前行状态。需要判断画面时读取实际图片，不能凭节点标题描述画面。
 3. **构造最小写入**：只传该 action 必需和确有用途的字段；省略不用的可选字段，不传 `null`。分镜和角色创建省略 nodeId，分镜生成省略产物 nodeId/title，系统负责分配；普通 add_node 仍按合同提供唯一 ID。已有行 ID 来自读取；资产 ref 可用真实节点 ID 或唯一完整名称，同名多版本必须用 ID。
 4. **顺序提交**：一次模型响应只提交一个写工具；有关联的 add/update/引用声明可放进一个 `canvas_apply_ops`（最多 20 项）。等待回执后再做依赖它的写入；不要并行提交共享快照的多个写工具。
 5. **核对落地**：先看回执是否执行成功、待审批或拒绝，确认内容、引用或产物归属；需要继续核对时读创作视图或 summary，不遍历派生连线。回执提供新节点/行身份及最新快照；不得沿用写入前的 hash。

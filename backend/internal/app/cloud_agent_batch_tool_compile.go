@@ -31,7 +31,6 @@ func (c *cloudAgentToolCompiler) addBatchProductionTools() {
 		}},
 	}, "action")
 	c.add("canvas_build_board", cloudAgentToolText("canvas_build_board"), map[string]any{
-		"snapshotHash":     str("最近一次画布读取的 snapshotHash"),
 		"storyboardNodeId": str("分镜脚本节点ID"),
 		"overview":         str("可选：总控 Markdown"),
 		"assets": map[string]any{"type": "array", "maxItems": cloudAgentBoardMaxAssets, "items": map[string]any{
@@ -49,6 +48,6 @@ func (c *cloudAgentToolCompiler) addBatchProductionTools() {
 				"rowIds": map[string]any{"type": "array", "minItems": 1, "maxItems": maxCloudAgentStoryboardRows, "items": str("rowId")},
 			}, "required": []string{"label", "rowIds"}, "additionalProperties": false,
 		}},
-	}, "snapshotHash", "storyboardNodeId")
+	}, "storyboardNodeId")
 	c.add("canvas_preflight", cloudAgentToolText("canvas_preflight"), batchProperties(), "mode", "items")
 }

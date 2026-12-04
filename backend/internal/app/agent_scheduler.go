@@ -204,9 +204,6 @@ func (s *Service) PiToolAdvanceAsync(userID, runID, owner, taskID, callID string
 	if state.CallIndex >= len(state.Calls) || state.Calls[state.CallIndex].ID != callID {
 		return nil, kernel.Forbidden("Invalid Agent tool operation order")
 	}
-	if run.WaitKind == "subagents" && run.WaitID == callID {
-		return &PiToolReceipt{CallID: callID, Pending: true, Suspended: true}, nil
-	}
 	operationID := fmt.Sprintf("ato_%x", sha256.Sum256([]byte(runID+"\x00"+taskID+"\x00"+callID)))
 	operation := model.AgentToolOperation{ID: operationID, UserID: userID, RunID: runID, TaskID: taskID, CallID: callID, Status: "queued"}
 	created, err := s.repo.PrepareAgentToolOperation(&operation)
@@ -268,8 +265,7 @@ func (s *Service) runAgentToolOperationTask(op *model.AgentToolOperation, owner 
 	}
 	// 等待审批/挂起等待的操作允许长时间驻留；其他调用超过护栏超时
 	// 就补一条失败回执并结束 op，避免"永远 Pending"的执行黑洞。
-	wait := current.WaitKind == "subagents"
-	if !wait && time.Since(op.CreatedAt) > cloudAgentToolOperationTimeout {
+	if time.Since(op.CreatedAt) > cloudAgentToolOperationTimeout {
 		markFailed("工具执行超时")
 		return
 	}

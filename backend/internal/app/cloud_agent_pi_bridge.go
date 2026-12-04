@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,93 @@ import (
 )
 
 const piAgentLeaseDuration = 45 * time.Second
+
+// --- subagent 退役后的保留面 ---
+// 下列类型仍被 CloudAgentRequest / PiAgentSnapshot 的持久化 JSON 契约与
+// service 导入别名引用，字段随契约对齐在二阶段再清；这里只保留声明。
+// 函数签名保留、函数体 no-op，覆盖 pi_bridge / pi_tool_batch / watchdog 三个调用点。
+
+// SubagentRuntime 是检查点里 subagent 字段的历史类型，保留以兼容既有 JSON。
+type SubagentRuntime struct {
+	LinkID      string `json:"linkId"`
+	ParentRunID string `json:"parentRunId"`
+	ChildRunID  string `json:"childRunId"`
+	DisplayName string `json:"displayName"`
+	RoleLabel   string `json:"roleLabel"`
+	Objective   string `json:"objective"`
+	Depth       int    `json:"depth"`
+	// WriteGranted 在 spawn 时定型；老检查点零值为只读。
+	WriteGranted bool `json:"writeGranted,omitempty"`
+}
+
+// AgentSubagentPolicyView 等视图类型是 service/handler 的稳定导入面，保留声明。
+type AgentSubagentPolicyView struct {
+	CanvasID     string `json:"canvasId"`
+	Enabled      bool   `json:"enabled"`
+	WriteEnabled bool   `json:"writeEnabled"`
+	Revision     int64  `json:"revision"`
+}
+
+type AgentSubagentPolicyRequest struct {
+	CanvasID         string `json:"canvasId"`
+	Enabled          bool   `json:"enabled"`
+	WriteEnabled     bool   `json:"writeEnabled"`
+	ExpectedRevision int64  `json:"expectedRevision"`
+}
+
+type AgentSubagentView struct {
+	ID             string                     `json:"id"`
+	ParentRunID    string                     `json:"parentRunId"`
+	ChildRunID     string                     `json:"childRunId"`
+	DisplayName    string                     `json:"displayName"`
+	RoleLabel      string                     `json:"roleLabel"`
+	Objective      string                     `json:"objective"`
+	Depth          int                        `json:"depth"`
+	WriteGranted   bool                       `json:"writeGranted"`
+	Status         string                     `json:"status"`
+	FailureMessage string                     `json:"failureMessage,omitempty"`
+	Messages       []AgentSubagentMessageView `json:"messages"`
+}
+
+type AgentSubagentMessageView struct {
+	ID         string `json:"id"`
+	Direction  string `json:"direction"`
+	Kind       string `json:"kind"`
+	Text       string `json:"text"`
+	Sequence   int64  `json:"sequence"`
+	ApprovalID string `json:"approvalId,omitempty"`
+}
+
+// ReconcileDynamicSubagents 是看门狗保留的导出入口；subagent 已退役，no-op。
+func (s *Service) ReconcileDynamicSubagents(ctx context.Context) error { return nil }
+
+// reconcileDynamicSubagents 是 Pi 轮询/工具推进保留的私有入口；subagent 已退役，no-op。
+func (s *Service) reconcileDynamicSubagents(ctx context.Context, userID, parentRunID string) error {
+	return nil
+}
+
+// refreshActiveSubagents 保留签名兼容既有调用点；无子代理后不再有活跃集合，no-op。
+func refreshActiveSubagents(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime) error {
+	return nil
+}
+
+// cloudAgentSubagentBudgetHoldbacks 保留签名兼容现有预算调用点；无子代理后占用恒为 0。
+func (s *Service) cloudAgentSubagentBudgetHoldbacks(state *cloudAgentRuntime) (int64, error) {
+	return 0, nil
+}
+
+// cloudAgentParentGenerationAllowance 是生成预算的共用判据（媒体/分镜都在用）。
+// subagent 退役后不再有生成份额切分，这里只按父运行自身预算计算。
+func cloudAgentParentGenerationAllowance(state *cloudAgentRuntime) int {
+	if state.Request.Budget.MaxGenerationTasks <= 0 {
+		return math.MaxInt32
+	}
+	allowance := state.Request.Budget.MaxGenerationTasks - state.Generations
+	if allowance < 0 {
+		return 0
+	}
+	return allowance
+}
 
 // PiAgentToolSpec is the transport-neutral snapshot of an eligible tool. The
 // backend still checks each invocation against the run's permission contract.
@@ -61,6 +149,7 @@ type PiAgentSnapshot struct {
 	Request                  CloudAgentRequest            `json:"request"`
 	ModelLimits              PiAgentModelLimits           `json:"modelLimits"`
 	Canonical                canonicalAgentRequest        `json:"canonical"`
+	RunContext               []PiRunContextMessage        `json:"runContext,omitempty"`
 	ActiveTask               string                       `json:"activeTaskId,omitempty"`
 	LastTaskID               string                       `json:"lastTaskId,omitempty"`
 	PendingToolBatch         *PiToolBatchRequest          `json:"pendingToolBatch,omitempty"`
@@ -106,6 +195,23 @@ type PiModelStepRequest struct {
 	// 它同时受 HarnessHash 校验（Go 复算内容身份，见 cloudAgentHarnessBodyDigest），
 	// 因此"报一个哈希、发另一份正文"会被拒绝。
 	Harness *cloudAgentHarnessSnapshot `json:"harness,omitempty"`
+	// Sections 是 SDK 实际物化的系统提示分段；空表示首步尚未物化。非空时必须与
+	// canonical.systemPrompt 拼合一致，sections 自报不能替代实际请求校验。
+	Sections []PiSystemPromptSection `json:"sections,omitempty"`
+}
+
+type PiSystemPromptSection struct {
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+	Text  string `json:"text"`
+}
+
+// PiRunContextMessage 是 Go 已渲染的 Run 上下文消息及其在 canonical 中的位置；
+// Node 原样传递，省去两端独立渲染 JSON 的字节差异。
+type PiRunContextMessage struct {
+	Source  string `json:"source"`
+	Content string `json:"content"`
+	Index   int    `json:"index"`
 }
 
 type PiModelStepView struct {
@@ -153,7 +259,7 @@ func (s *Service) claimPiAgent(owner, userScope string) (*PiAgentSnapshot, error
 }
 
 func (s *Service) PiAgentSnapshot(userID, runID, owner string) (*PiAgentSnapshot, error) {
-	// Polling control also drains terminal child reports after a worker crash.
+	// subagent 已退役：reconcileDynamicSubagents 为 no-op，保留调用点维持 Pi 快照契约。
 	if err := s.reconcileDynamicSubagents(context.Background(), userID, runID); err != nil {
 		return nil, err
 	}
@@ -325,7 +431,7 @@ func (s *Service) piAgentSnapshotSettled(run *model.CloudAgentExecution) (*PiAge
 		Subagent:    state.Subagent,
 		PiSessionID: session.ID, PiSessionRevision: session.Revision, PiSessionLeaseEpoch: session.LeaseEpoch, PiSessionHeader: json.RawMessage(session.HeaderJSON),
 		PiSessionEntries: entryViews, HistoricalToolReceipts: historicalReceipts, PiActiveLeafID: session.ActiveLeafID,
-		Request: state.Request, ModelLimits: budget, Canonical: state.Canonical, ActiveTask: state.ActiveTaskID, LastTaskID: state.LastStepTaskID, NoToolTaskID: state.PiNoToolTaskID, NoToolNudge: state.PiNoToolNudge, ModelFailureTaskID: state.PiModelFailureTaskID, ModelFailureNudge: state.PiModelFailureNudge, PendingInterjections: pendingInterjections, PendingContextCompaction: pendingCompaction, Tools: tools, ToolCatalog: cloudAgentToolNames(state.Canonical.Tools),
+		Request: state.Request, ModelLimits: budget, Canonical: state.Canonical, RunContext: piRunContextMessages(&state), ActiveTask: state.ActiveTaskID, LastTaskID: state.LastStepTaskID, NoToolTaskID: state.PiNoToolTaskID, NoToolNudge: state.PiNoToolNudge, ModelFailureTaskID: state.PiModelFailureTaskID, ModelFailureNudge: state.PiModelFailureNudge, PendingInterjections: pendingInterjections, PendingContextCompaction: pendingCompaction, Tools: tools, ToolCatalog: cloudAgentToolNames(state.Canonical.Tools),
 		CapabilityDirectory: piAgentCapabilityDirectory(&state),
 		Opened:              state.ActivatedToolCategories, PiMessages: piAgentMessages(run),
 		PendingToolBatch: pendingBatch,

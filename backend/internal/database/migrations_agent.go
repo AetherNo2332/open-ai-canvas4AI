@@ -30,7 +30,6 @@ func AgentRuntimeModels() []any {
 		&model.AgentQueuedMessage{}, &model.AgentConversationQueue{}, &model.AgentUISetting{},
 		&model.AgentGenerationBatch{}, &model.AgentGenerationBatchTask{},
 		&model.AgentSkillDefault{}, &model.AgentConversationSkill{},
-		&model.AgentSubagentPolicy{}, &model.AgentSubagentLink{}, &model.AgentSubagentMessage{},
 		&model.AgentWorkspace{}, &model.AgentWorkspaceSkill{},
 		// Agent 画布命令与任务回写（canvas/commands、canvas/tasks、canvas/mediaversions）。
 		&model.CanvasDocumentEpoch{}, &model.CanvasEntityVersion{}, &model.CanvasCommandReceipt{}, &model.CanvasCommandEvent{},
