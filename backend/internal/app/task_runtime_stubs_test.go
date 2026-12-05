@@ -2,7 +2,7 @@ package app
 
 import (
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/taskruntime"
+	"yingce/backend/internal/task/runtime"
 )
 
 // 供 app 侧组合测试复用的计费/终态 stub；行为断言本体已迁 internal/taskruntime，

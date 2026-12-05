@@ -21,6 +21,18 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 - [ ] 在浏览器实机确认 `request_approval` 下两张卡（`new` + 生成）、逐项决策后提交，以及 `new --run` 生成结果回写到新节点。
 - [ ] 真实 Worker/队列下确认 `run --canary` 回执、`media_batch_control(action=continue)` 放行与失败重试。
 
+## Task 系统独立模块（Stage 3 · Schema 117）
+
+- 已实现：任务查询/列表与 `task_get` 事实统一走 `backend/internal/task`；创建预检、幂等键、输入归一化、准入、持久化、重试与取消的规则由 task 拥有，app 只保留窄 host 适配与错误映射。
+- 已实现：输出摘要/计费事实/预览、worker 超时与进度策略、能力与输出资源解析、存储配额、媒体项目归属、音频实测时长与恢复素材登记迁入 task；媒体检查点类型与确定性素材 ID 由 task 定义，app 以类型别名兼容。
+- 已实现：`canvas/tasks` 整体迁为 `backend/internal/task/canvasbinding`，契约生成器同步迁移；`canvas/commands` 不再包含任务语义（通用引用校验、显式 `HostPolicy`），`ExecuteHost` 保留零策略兼容入口。
+- 已实现：`internal/taskruntime` 合并为 `internal/task/runtime`，计费/终态/诊断清洗/地址脱敏随包迁移，上游终态通过 `TerminalFailure` 窄接口识别。
+- 已实现：Schema 117 为 `tasks` 增加 `canvas_id`，从任务绑定与旧画布归属幂等回填；画布任务同时写 `ProjectID = canvasID` 与 `CanvasID = canvasID`，任务列表按 `project_id OR canvas_id` 双读，真实项目 ID 切换留待独立迁移。
+- 已修复：审查发现的 ProjectID 语义回归恢复为画布 ID（保留 CanvasID 双写），Agent 读画布、`task_get`、运行上下文重建与节点新版本校验恢复；`canvas_video` 不再走 `video_*` 配置校验；删画布清理 `canvas_id` 残留。
+- 自动验证：VM3 定向 `go test ./internal/task/... ./internal/architecture ./internal/database ./internal/canvas/mediaversions ./internal/canvas/commands` 与 app 专项通过；`check-architecture-baseline --base cc15f53` 验证 15 条同额搬迁。
+- [ ] 浏览器实机确认画布提交后任务列表按项目/画布都能查到，Agent 重试/取消与素材登记无回归。
+- [ ] 测试环境完成 SQLite 与 PostgreSQL 的 v116 → v117 升级，确认回填数量与旧数据双读结果一致。
+
 ## 画布结构化字段真相源与统一写核切换（S1-1 ~ S1-4 · Schema 115–116）
 
 - 已实现：
@@ -203,7 +215,7 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 - 已修复九个 Windows Web 测试失败：WSL bash 误选（ci-image-release 127）、路径分隔符白名单（http-ownership）、Bun spawnSync 空闲超时缺陷（oven-sh/bun#33932，23 个 harness 测试改异步 spawn 包装）。本地完整入口 3479 pass / 5 skip / 0 fail。
 - 长期记忆文档已迁入 `internal/agentmemory/document`（条目编辑、修订、审批、撤销、Agent 写入与类型化 `WriteOutcome`）；app 保留 run 快照冻结/注入、工具事件适配、管理员跨用户聚合与类型别名。原记忆专项测试已迁至新包，app 组合测试与 handler 合同保持不变。
 - 上游异步轮询已迁入 `internal/generation/polling`（`Run`/`Download` 与 `HTTPStatusError` 等稳定错误事实）；app 保留默认策略构造、现有错误转换（`translateVideoPollError`）、任务日志通知与类型别名。原 `TestVideoPoll*`/`TestVideoDownload*` 已迁至 polling 包。
-- 任务计费与终态已迁入 `internal/taskruntime`（计费核对策略、终态收尾、任务诊断与退款原因脱敏）；上游明确终态错误归 `generation.TerminalError`；app 保留编排适配层与共享 stub 组合测试。本地 Task/Worker/Billing 专项通过。
+- 任务计费与终态已迁入 `internal/task/runtime`（计费核对策略、终态收尾、任务诊断与退款原因脱敏）；上游明确终态错误归 `generation.TerminalError`；app 保留编排适配层与共享 stub 组合测试。本地 Task/Worker/Billing 专项通过。
 - 职责守卫已启用：迁移门面文件按精确路径登记（`architecture/responsibilities.go`），handler 禁止直接 import ORM/SQL（电商 404 语义经 `service.EcommerceAgentNotFound` 归属）；影子计划已对本批真实 diff 回放核对（新包局部改动只选包测试与反向闭包专项，app 接线改动扩大到 full）。
 - 本机 Windows 上 `TestVideoPollContinuesAfterConnectionResetAndEOF` 失败为迁移前已存在的平台差异：连接中断以 `WSAECONNRESET`(10054) 报出，`polling.IsTransientTransport` 按 Linux `syscall.ECONNRESET` 匹配（已在迁移前提交 a393d137f 实证同样失败）；Linux CI 行为不受影响。
 - [ ] 在真实 PR CI 核对 PR base、影子 artifact、后端基线比较、所有原门禁和 docs 门禁。

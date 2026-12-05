@@ -2,7 +2,7 @@ package app
 
 import (
 	"yingce/backend/internal/canvas/commands"
-	"yingce/backend/internal/canvas/tasks"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 // CanvasCommandServices lazily enables the durable canvas command/task chain

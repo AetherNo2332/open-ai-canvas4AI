@@ -86,7 +86,12 @@ func run(base string) error {
 }
 
 func scanRevision(base string) ([]architecture.Finding, error) {
-	archive, err := exec.Command("git", "archive", base, "backend").Output()
+	root, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return nil, fmt.Errorf("Git root unavailable")
+	}
+	// 调用方通常在 backend/ 下运行命令；archive 的 pathspec 必须相对仓库根。
+	archive, err := exec.Command("git", "-C", strings.TrimSpace(string(root)), "archive", base, "backend").Output()
 	if err != nil {
 		return nil, fmt.Errorf("base sources unavailable")
 	}

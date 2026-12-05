@@ -12,7 +12,7 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-const CreditScale int64 = 1_000_000
+const CreditScale int64 = model.CreditScale
 
 type WalletSummary struct {
 	Account model.CreditAccount       `json:"account"`

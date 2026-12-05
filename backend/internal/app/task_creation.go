@@ -7,7 +7,9 @@ import (
 	"gorm.io/gorm"
 	"maps"
 	"strings"
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
+	taskmod "yingce/backend/internal/task"
 )
 
 // Internal admission constraints are not JSON fields. Callers cannot select a
@@ -27,9 +29,8 @@ type taskAdmission struct {
 
 // CreateTask 收敛任务进入系统前的 admission 流程：输入标准化、逻辑模型路由、
 // 能力/额度校验和持久化。执行阶段由 worker 与 provider 相关模块负责。
-// CreateTask 校验并创建一条生成任务。
 // 这是常规模型生成任务的写入口：客户端只提交创作意图，模型、渠道、协议和计价信息必须由服务端目录重新解析，
-// 以保证“可展示的模型”与“实际执行及扣费的模型”来自同一份有效配置。
+// 以保证"可展示的模型"与"实际执行及扣费的模型"来自同一份有效配置。
 func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task, error) {
 	if handled, task, err := s.tryIdempotentTaskCreation(userID, req); handled {
 		return task, err
@@ -40,93 +41,19 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 	if s.IsDraining() {
 		return nil, &AppError{Status: 503, Code: 503, Message: "服务正在维护，暂不接受新的生成任务", Retryable: true}
 	}
-	prompt := strings.TrimSpace(req.Prompt)
-	taskType := strings.TrimSpace(req.Type)
-	if err := validateTaskType(taskType); err != nil {
-		return nil, err
-	}
-	normalizedInput, err := normalizeTaskInput(req.Input)
+	prepared, err := taskmod.NewCreator(creationHost{service: s, req: req}).Preflight(userID, taskmod.PreflightRequest{
+		ProjectID: req.ProjectID, Type: req.Type, Operation: req.Operation, Prompt: req.Prompt,
+		Input: req.Input, WorkbenchKind: req.workbenchKind,
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err := s.requireTaskGenerationFeatures(userID, req.ProjectID, taskType, req.Operation, req.workbenchKind, normalizedInput); err != nil {
-		return nil, err
-	}
-	prompt, err = s.prepareEcommerceWorkbenchTask(userID, normalizedInput, prompt)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.prepareEcommerceTaskModel(req, normalizedInput); err != nil {
-		return nil, err
-	}
-	// 视频处理（kind=processing）以源视频为主体，不要求 prompt；提示词由服务端生成，
-	// 源时长、帧率档和处理参数在这里按资源记录与后台配置重算。
-	processing, err := s.prepareVideoProcessingTask(userID, normalizedInput)
-	if err != nil {
-		return nil, err
-	}
-	if processing != nil {
-		prompt = processing.Prompt
-		normalizedInput["prompt"] = prompt
-	}
-	if prompt == "" {
-		return nil, errors.New("prompt is required")
-	}
-	if err := s.validateTaskPromptMentions(userID, taskType, prompt, normalizedInput); err != nil {
-		return nil, err
-	}
-
-	routed, normalizedInput, err := s.prepareTaskModelRoute(userID, req, taskType, normalizedInput)
-	if err != nil {
-		return nil, err
-	}
-
-	if strings.HasPrefix(taskType, "video_") && !hasExecutableProviderVideoConfig(normalizedInput) {
-		if mode, _ := normalizedInput["mode"].(string); mode != "video" {
-			return nil, errors.New("视频任务必须使用 video 模式")
-		}
-		return nil, errors.New("视频任务缺少可执行的模型配置")
+		return nil, taskRuleError(err)
 	}
 	// 前端自管的文本持久化任务：直连模型生成、增量上报 text-deltas，不排入 worker 队列生成。
-	if isTextReplayTaskRequest(normalizedInput) {
-		return s.createTextReplayTask(userID, req, normalizedInput)
+	if prepared.TextReplay {
+		return s.createTextReplayTask(userID, req, prepared.Input)
 	}
-	if err := s.requireCustomChannelsForTaskInput(normalizedInput); err != nil {
-		return nil, err
-	}
-	if err := s.ValidateTaskCapability(normalizedInput); err != nil {
-		return nil, err
-	}
-	if containsInlineMediaDataURL(normalizedInput) {
-		return nil, BadAuthRequest("任务输入不能包含内嵌媒体，请先上传到资源存储")
-	}
-	policy, err := s.RuntimePolicy()
-	if err != nil {
-		return nil, err
-	}
-	activeTasks, err := s.repo.ActiveTaskCountForUser(userID)
-	if err != nil {
-		return nil, err
-	}
-	if activeTasks >= int64(policy.Task.ActiveTaskLimit) {
-		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))
-	}
-	// 媒体任务在扣费和调用上游前确认账号文件容量，避免容量已满仍然计费却无法回存产物。
-	// 调用方已持锁时走不加锁的版本；这里不能再抢同一把 storageMu。
-	var capacityErr error
-	if req.callerHoldsStorageMu {
-		capacityErr = s.requireStoredFileCapacityWhileLocked(userID, taskType, policy)
-	} else {
-		capacityErr = s.requireStoredFileCapacityForTask(userID, taskType, policy)
-	}
-	if capacityErr != nil {
-		return nil, capacityErr
-	}
-	workbenchKind := req.workbenchKind
-	if workbenchKind == "" {
-		workbenchKind = workbenchKindFromTaskInput(normalizedInput, taskType)
-	}
-	task := model.Task{ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID, Type: taskType, WorkbenchKind: workbenchKind, Status: model.TaskStatusQueued, Stage: "等待队列调度", Progress: 5, Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model}
+	prompt, normalizedInput, workbenchKind := prepared.Prompt, prepared.Input, prepared.WorkbenchKind
+	task := model.Task{ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID, Type: strings.TrimSpace(req.Type), WorkbenchKind: workbenchKind, Status: model.TaskStatusQueued, Stage: "等待队列调度", Progress: 5, Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model}
 	if req.admission != nil {
 		task.ID = req.admission.ID
 		task.AgentRunID = req.admission.AgentRunID
@@ -139,17 +66,14 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 			task.Stage = req.admission.Stage
 		}
 	}
-	if routed != nil {
-		task.LogicalModelID = routed.LogicalModel.ID
-		task.LogicalModelRevisionID = routed.Revision.ID
-		task.RouteID = routed.Route.ID
-		task.ChannelModelID = routed.ChannelModel.ID
-		task.RouteRun = 1
-		task.Model = routed.LogicalModel.Code
-		task.Provider = "managed"
-	}
-	if err := s.ensureTaskProjectActive(userID, req.ProjectID); err != nil {
-		return nil, err
+	if prepared.Routing != nil {
+		task.LogicalModelID = prepared.Routing.LogicalModelID
+		task.LogicalModelRevisionID = prepared.Routing.LogicalModelRevisionID
+		task.RouteID = prepared.Routing.RouteID
+		task.ChannelModelID = prepared.Routing.ChannelModelID
+		task.RouteRun = prepared.Routing.Run
+		task.Model = prepared.Routing.Code
+		task.Provider = prepared.Routing.Provider
 	}
 	billingOrder, err := s.taskBillingOrder(userID, &task, normalizedInput)
 	if err != nil {
@@ -178,67 +102,138 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		req.creationPrepare.Order = billingOrder
 		return &task, nil
 	}
+	policy, err := s.RuntimePolicy()
+	if err != nil {
+		return nil, err
+	}
 	return s.persistAdmittedTask(userID, req, &task, normalizedInput, billingOrder, policy)
 }
 
-// Admission uses server-owned workbench identity and an owned ecommerce project.
-// Client metadata can request a stricter gate, but cannot grant an exemption.
-func (s *Service) requireTaskGenerationFeatures(userID, projectID, taskType, operation, workbenchKind string, input map[string]any) error {
-	metadata, _ := input["metadata"].(map[string]any)
-	ecommerce, err := s.taskEcommerceProjectOwned(userID, projectID, strings.TrimSpace(stringValue(metadata["ecommerceProjectId"])))
+// creationHost 把 Service 的创建前置能力接到 task 的窄端口；adapter 捕获本次
+// 请求，保证模型路由仍能看到 admission/creationPrepare 的上文。
+type creationHost struct {
+	service *Service
+	req     CreateTaskRequest
+}
+
+func (h creationHost) RequireFeatures(userID, projectID, taskType, operation, workbenchKind string, input map[string]any) error {
+	return h.service.requireTaskGenerationFeatures(userID, projectID, taskType, operation, workbenchKind, input)
+}
+
+func (h creationHost) PrepareEcommerceWorkbench(userID string, input map[string]any, prompt string) (string, error) {
+	return h.service.prepareEcommerceWorkbenchTask(userID, input, prompt)
+}
+
+func (h creationHost) PrepareEcommerceModel(input map[string]any) error {
+	return h.service.prepareEcommerceTaskModel(h.req, input)
+}
+
+func (h creationHost) PrepareVideoProcessing(userID string, input map[string]any) (*taskmod.VideoProcessing, error) {
+	processing, err := h.service.prepareVideoProcessingTask(userID, input)
+	if err != nil || processing == nil {
+		return nil, err
+	}
+	return &taskmod.VideoProcessing{Prompt: processing.Prompt}, nil
+}
+
+func (h creationHost) ValidatePromptMentions(userID, taskType, prompt string, input map[string]any) error {
+	return h.service.validateTaskPromptMentions(userID, taskType, prompt, input)
+}
+
+func (h creationHost) PrepareModelRoute(userID, taskType string, input map[string]any) (*taskmod.Routing, map[string]any, error) {
+	routed, resolved, err := h.service.prepareTaskModelRoute(userID, h.req, taskType, input)
+	if err != nil || routed == nil {
+		return nil, resolved, err
+	}
+	return &taskmod.Routing{
+		LogicalModelID: routed.LogicalModel.ID, LogicalModelRevisionID: routed.Revision.ID,
+		RouteID: routed.Route.ID, ChannelModelID: routed.ChannelModel.ID,
+		Code: routed.LogicalModel.Code, Provider: "managed", Run: 1,
+	}, resolved, nil
+}
+
+func (h creationHost) IsTextReplay(input map[string]any) bool { return isTextReplayTaskRequest(input) }
+
+func (h creationHost) ValidateVideoConfig(input map[string]any) error {
+	if hasExecutableProviderVideoConfig(input) {
+		return nil
+	}
+	if mode, _ := input["mode"].(string); mode != "video" {
+		return errors.New("视频任务必须使用 video 模式")
+	}
+	return errors.New("视频任务缺少可执行的模型配置")
+}
+
+func (h creationHost) RequireCustomChannels(input map[string]any) error {
+	return h.service.requireCustomChannelsForTaskInput(input)
+}
+
+func (h creationHost) ValidateCapability(input map[string]any) error {
+	return h.service.ValidateTaskCapability(input)
+}
+
+func (h creationHost) ActiveTaskLimit() (int, error) {
+	policy, err := h.service.RuntimePolicy()
+	if err != nil {
+		return 0, err
+	}
+	return policy.Task.ActiveTaskLimit, nil
+}
+
+func (h creationHost) ActiveTaskCount(userID string) (int64, error) {
+	return h.service.repo.ActiveTaskCountForUser(userID)
+}
+
+func (h creationHost) RequireStorageCapacity(userID, taskType string) error {
+	policy, err := h.service.RuntimePolicy()
 	if err != nil {
 		return err
 	}
-	if stringValue(metadata["source"]) == "ecommerce-agent" && !ecommerce {
-		return BadAuthRequest("电商任务必须关联当前用户的电商项目")
+	if h.req.callerHoldsStorageMu {
+		return h.service.requireStoredFileCapacityWhileLocked(userID, taskType, policy)
 	}
-	if ecommerce {
-		if err := s.RequireFeature(FeatureEcommerce); err != nil {
-			return err
-		}
+	return h.service.requireStoredFileCapacityForTask(userID, taskType, policy)
+}
+
+func (h creationHost) EnsureProjectActive(userID, projectID string) error {
+	return h.service.ensureTaskProjectActive(userID, projectID)
+}
+func (s *Service) requireTaskGenerationFeatures(userID, projectID, taskType, operation, workbenchKind string, input map[string]any) error {
+	return taskRuleError(taskmod.RequireGenerationFeatures(admissionHost{service: s}, userID, projectID, taskType, operation, workbenchKind, input))
+}
+
+// admissionHost 把 Service 的电商归属与功能开关接到 task 的准入端口。
+type admissionHost struct{ service *Service }
+
+func (h admissionHost) EcommerceProjectOwned(userID, projectID, ecommerceID string) (bool, error) {
+	return h.service.taskEcommerceProjectOwned(userID, projectID, ecommerceID)
+}
+
+func (h admissionHost) RequireFeature(name string) error { return h.service.RequireFeature(name) }
+
+// taskRuleError 把 task 的业务拒绝映射回既有 AppError，HTTP 状态与 reason 不变。
+func taskRuleError(err error) error {
+	var life *taskmod.LifecycleError
+	if errors.As(err, &life) {
+		return &AppError{Status: life.Status, Code: life.Code, Reason: kernel.ErrorReason(life.Reason), Message: life.Message, Retryable: life.Retryable}
 	}
-	if workbenchKind == "" {
-		workbenchKind = workbenchKindFromTaskInput(input, taskType)
+	var invalid *taskmod.InvalidInputError
+	if errors.As(err, &invalid) {
+		return BadAuthRequest(invalid.Message)
 	}
-	if !ecommerce && workbenchKind == "" {
-		return nil
-	}
-	// The provider dispatches by mode; type and persisted kind are additional
-	// evidence so a mismatched public request cannot weaken media admission.
-	if isVideoTaskType(taskType) || stringValue(input["mode"]) == "video" || workbenchKind == WorkbenchKindVideo {
-		if ecommerce {
-			if err := s.RequireFeature(FeatureEcommerceVideo); err != nil {
-				return err
-			}
-		}
-		return s.RequireFeature(FeatureVideoWorkbench)
-	}
-	if taskType == "canvas_image" || stringValue(input["mode"]) == "image" || workbenchKind == WorkbenchKindImage {
-		return s.RequireFeature(FeatureImageWorkbench)
-	}
-	return nil
+	return err
 }
 
 func (s *Service) validateTaskPromptMentions(userID, taskType, prompt string, input map[string]any) error {
-	// Fail admission before queueing or charging; the worker validates again in
-	// case a tool is deleted or its visibility changes while queued.
-	mode, _ := input["mode"].(string)
-	if mode == "" {
-		if strings.HasPrefix(taskType, "video_") || taskType == "canvas_video" {
-			mode = "video"
-		} else if taskType == "canvas_image" {
-			mode = "image"
-		}
-	}
-	if _, err := s.ResolveToolMentionTokens(userID, mode, prompt); err != nil {
-		return err
-	}
-	if inputPrompt, ok := input["prompt"].(string); ok && inputPrompt != prompt {
-		if _, err := s.ResolveToolMentionTokens(userID, mode, inputPrompt); err != nil {
-			return err
-		}
-	}
-	return nil
+	return taskmod.ValidatePromptMentions(mentionHost{service: s}, userID, taskType, prompt, input)
+}
+
+// mentionHost 把工具引用解析接到 task 的窄端口；准入只消费是否可解析。
+type mentionHost struct{ service *Service }
+
+func (h mentionHost) ResolveToolMentionTokens(userID, mode, prompt string) error {
+	_, err := h.service.ResolveToolMentionTokens(userID, mode, prompt)
+	return err
 }
 
 func (s *Service) taskEcommerceProjectOwned(userID, projectID, ecommerceID string) (bool, error) {
@@ -370,115 +365,61 @@ func providerConfigOptionValue(value any) string {
 	}
 }
 
-// 所有任务输入先收敛为 JSON 对象，确保计费与密钥保护不会因 Go 结构体类型不同而被绕过。
-func normalizeTaskInput(input map[string]any) (map[string]any, error) {
-	if input == nil {
-		return map[string]any{}, nil
-	}
-	encoded, err := json.Marshal(input)
+func (s *Service) createTextReplayTask(userID string, req CreateTaskRequest, normalizedInput map[string]any) (*model.Task, error) {
+	value, err := taskmod.CreateTextReplay(textReplayHost{service: s, req: req}, taskmod.TextReplayRequest{
+		UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID,
+		Type: req.Type, Prompt: req.Prompt, Operation: req.Operation, Provider: req.Provider, Model: req.Model,
+		ClientOperationID: req.ClientOperationID, Input: normalizedInput,
+	})
 	if err != nil {
-		return nil, BadAuthRequest("任务输入格式无效")
+		return nil, err
 	}
-	var normalized map[string]any
-	if err := json.Unmarshal(encoded, &normalized); err != nil {
-		return nil, BadAuthRequest("任务输入格式无效")
+	return taskForOutput(*value), nil
+}
+
+// textReplayHost 把 Service 的创建准备期、密钥保护、配额写入与日志接到 task 端口。
+type textReplayHost struct {
+	service *Service
+	req     CreateTaskRequest
+}
+
+func (h textReplayHost) NewTaskID() string { return newID() }
+
+func (h textReplayHost) HasCreationPrepare() bool { return h.req.creationPrepare != nil }
+
+func (h textReplayHost) CompleteCreationPrepare(*model.Task) { h.req.creationPrepare.Order = nil }
+
+func (h textReplayHost) ProtectSecrets(input map[string]any) error {
+	return h.service.protectTaskSecrets(input)
+}
+
+func (h textReplayHost) CreateWithinQuota(value *model.Task) error {
+	policy, err := h.service.RuntimePolicy()
+	if err != nil {
+		return err
 	}
-	if config, ok := normalized["config"].(map[string]any); ok {
-		if encoded, ok := config["imageParameters"].(string); ok {
-			var parameters map[string]any
-			if err := json.Unmarshal([]byte(encoded), &parameters); err != nil || parameters == nil {
-				return nil, BadAuthRequest("图片扩展参数必须为有效对象")
-			}
-			config["imageParameters"] = parameters
-		}
+	return h.service.createTaskWithinStorageQuota(value, nil, policy, nil)
+}
+
+func (h textReplayHost) Log(userID, taskID, level, message, payload string) error {
+	return h.service.log(userID, taskID, level, message, payload)
+}
+
+func validateTaskType(taskType string) error {
+	return taskmod.ValidateType(taskType)
+}
+
+func normalizeTaskInput(input map[string]any) (map[string]any, error) {
+	normalized, err := taskmod.NormalizeInput(input)
+	var invalid *taskmod.InvalidInputError
+	if errors.As(err, &invalid) {
+		return nil, BadAuthRequest(invalid.Message)
 	}
-	if snapshot, ok := normalized["canvasSnapshot"]; ok {
-		normalized["canvasSnapshot"] = compactPersistedValue(snapshot)
-	}
-	return normalized, nil
+	return normalized, err
 }
 
 func workbenchKindFromTaskInput(input map[string]any, taskType string) string {
-	metadata, ok := input["metadata"].(map[string]any)
-	if !ok || metadata["source"] != "workbench" {
-		return ""
-	}
-	kind := stringValue(metadata["workbenchKind"])
-	if stringValue(input["mode"]) != kind {
-		return ""
-	}
-	switch kind {
-	case model.WorkbenchKindImage:
-		if taskType == "canvas_image" {
-			return kind
-		}
-	case model.WorkbenchKindVideo:
-		if taskType == "canvas_video" || strings.HasPrefix(taskType, "video_") {
-			return kind
-		}
-	}
-	return ""
-}
-
-// createTextReplayTask 创建前端自管的文本持久化任务：状态为 text_replay，
-// 不排队执行、不计 active 队列、不产生计费，仅作为正文增量（text-deltas）的存储容器。
-func (s *Service) createTextReplayTask(userID string, req CreateTaskRequest, normalizedInput map[string]any) (*model.Task, error) {
-	prompt := strings.TrimSpace(req.Prompt)
-	if prompt == "" {
-		prompt = strings.TrimSpace(fmt.Sprint(normalizedInput["prompt"]))
-	}
-	if prompt == "" {
-		return nil, errors.New("prompt is required")
-	}
-	taskType := strings.TrimSpace(req.Type)
-	if err := validateTaskType(taskType); err != nil {
-		return nil, err
-	}
-	task := model.Task{
-		ID: newID(), UserID: userID, TraceID: req.TraceID, RequestID: req.RequestID, ProjectID: req.ProjectID,
-		Type: taskType, Status: model.TaskStatusTextReplay, Stage: "文本持久化（前端自管）", Progress: 5,
-		Prompt: prompt, Operation: req.Operation, Provider: req.Provider, Model: strings.TrimSpace(req.Model),
-	}
-	if req.creationPrepare != nil {
-		ensureTaskInputClientOperationID(normalizedInput, req.ClientOperationID)
-		encoded, encodeErr := json.Marshal(normalizedInput)
-		if encodeErr != nil {
-			return nil, encodeErr
-		}
-		task.InputJSON = string(encoded)
-		req.creationPrepare.Order = nil
-		return &task, nil
-	}
-	inputJSON, err := s.serializeAdmittedTaskInput(req, normalizedInput)
-	if err != nil {
-		return nil, err
-	}
-	task.InputJSON = inputJSON
-	policy, err := s.RuntimePolicy()
-	if err != nil {
-		return nil, err
-	}
-	if err := s.createTaskWithinStorageQuota(&task, nil, policy, nil); err != nil {
-		return nil, err
-	}
-	_ = s.log(userID, task.ID, "info", "文本持久化任务已创建（前端自管）", "")
-	return taskForOutput(task), nil
-}
-
-// validateTaskType 是任务进入队列前的边界校验。视频任务允许携带具体操作后缀，
-// 其他任务类型必须是已实现的执行分支，避免未知类型落入假成功工作流。
-func validateTaskType(taskType string) error {
-	switch taskType {
-	case "text", "canvas_text", "canvas_image", "canvas_video", "canvas_audio":
-		return nil
-	}
-	if strings.HasPrefix(taskType, "video_") && strings.TrimPrefix(taskType, "video_") != "" {
-		return nil
-	}
-	if taskType == "" {
-		return errors.New("task type is required")
-	}
-	return fmt.Errorf("不支持的任务类型：%s", taskType)
+	return taskmod.WorkbenchKind(input, taskType)
 }
 
 func (s *Service) requireCustomChannelsForTaskInput(input map[string]any) error {

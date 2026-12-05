@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"unicode/utf8"
 
 	"yingce/backend/internal/agentreceipt"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	taskmod "yingce/backend/internal/task"
 )
 
 // Only expose known failure categories; raw provider errors can contain URLs and credentials.
@@ -63,45 +63,11 @@ func cloudAgentSafeToolError(err error) string {
 }
 
 func cloudAgentSafeUserMessage(message string) bool {
-	if message == "" || !utf8.ValidString(message) || strings.ContainsAny(message, "\x00\r\n") || utf8.RuneCountInString(message) > 240 {
-		return false
-	}
-	lower := strings.ToLower(message)
-	for _, marker := range []string{
-		"http://", "https://", "ftp://", "file://", "authorization", "cookie", "secret", "token", "api_key", "apikey", "x-api-key",
-		"/var/", "/tmp/", "\\", "stack trace", "traceback", " at ", "sql:", "sqlite", "postgres",
-	} {
-		if strings.Contains(lower, marker) {
-			return false
-		}
-	}
-	return true
+	return taskmod.SafeUserMessage(message)
 }
 
-// cloudAgentSafeMediaTaskError preserves a short, user-facing task diagnostic
-// while refusing provider details that commonly contain URLs, credentials, or
-// internal request metadata. Task.Error is not a safe presentation field.
 func cloudAgentSafeMediaTaskError(task *model.Task) string {
-	if task == nil {
-		return "媒体任务未成功"
-	}
-	detail := strings.TrimSpace(task.Error)
-	if detail == "" || !utf8.ValidString(detail) || strings.ContainsAny(detail, "\r\n\x00") {
-		return "媒体任务未成功"
-	}
-	lower := strings.ToLower(detail)
-	for _, marker := range []string{
-		"http://", "https://", "ftp://", "authorization", "cookie", "secret", "token", "api_key", "apikey", "x-api-key",
-	} {
-		if strings.Contains(lower, marker) {
-			return "媒体任务未成功"
-		}
-	}
-	runes := []rune(detail)
-	if len(runes) > 240 {
-		detail = string(runes[:240]) + "…"
-	}
-	return detail
+	return taskmod.SafeMediaTaskError(task)
 }
 
 // cloudAgentReadOnlyDirectorWrite：只读配置仍列出 director（仅 action=read），写 action 必须拒绝。

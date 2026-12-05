@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"yingce/backend/internal/canvas/commands"
-	"yingce/backend/internal/canvas/tasks"
 	cp "yingce/backend/internal/creationplatform"
 	"yingce/backend/internal/identity"
 	"yingce/backend/internal/model"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 func TestCreateTaskIdempotentReplayConflictAndNoKey(t *testing.T) {

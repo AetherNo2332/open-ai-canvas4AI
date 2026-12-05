@@ -65,7 +65,7 @@ func testCanvasFieldSourceUpgrade(t *testing.T, db *gorm.DB) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Where("version IN ?", []int64{115, 116}).Delete(&schemaMigration{}).Error; err != nil {
+	if err := db.Where("version >= ?", 115).Delete(&schemaMigration{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !db.Migrator().HasColumn(&model.CanvasProject{}, "payload_json") {
@@ -175,7 +175,7 @@ func TestMigrationV115FailsClosedOnCorruptPayload(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.Where("version IN ?", []int64{115, 116}).Delete(&schemaMigration{}).Error; err != nil {
+	if err := db.Where("version >= ?", 115).Delete(&schemaMigration{}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !db.Migrator().HasColumn(&model.CanvasProject{}, "payload_json") {

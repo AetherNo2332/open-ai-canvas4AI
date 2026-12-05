@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"yingce/backend/internal/canvas/tasks"
 	cp "yingce/backend/internal/creationplatform"
 	"yingce/backend/internal/identity"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 	"yingce/backend/internal/repository"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 type canvasTaskSubmitter struct {

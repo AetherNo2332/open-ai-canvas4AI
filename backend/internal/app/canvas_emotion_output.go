@@ -11,8 +11,8 @@ import (
 	"io"
 	"strings"
 	"yingce/backend/internal/assets"
-	"yingce/backend/internal/canvas/tasks"
 	"yingce/backend/internal/model"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 // Local image transformation runs before the materialization transaction. It

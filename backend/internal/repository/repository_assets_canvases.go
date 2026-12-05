@@ -222,7 +222,11 @@ func (r *Repository) DeleteCanvasProject(userID string, id string) error {
 			return err
 		}
 		// 任务和会话是审计记录，不随独立画布实体保留归属 ID，避免删除后继续挂住画布上下文。
+		// 旧任务把画布 ID 写在 project_id；新任务同时写 project_id（迁移期兼容）和 canvas_id。
 		if err := tx.Model(&model.Task{}).Where("user_id = ? AND project_id = ?", userID, id).Update("project_id", "").Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.Task{}).Where("user_id = ? AND canvas_id = ?", userID, id).Update("canvas_id", "").Error; err != nil {
 			return err
 		}
 		if err := tx.Delete(&model.CanvasProject{}, "id = ? AND user_id = ?", id, userID).Error; err != nil {

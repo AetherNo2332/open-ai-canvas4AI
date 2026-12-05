@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 	"yingce/backend/internal/canvas/commands"
-	"yingce/backend/internal/canvas/tasks"
 	"yingce/backend/internal/database"
 	"yingce/backend/internal/identity"
 	"yingce/backend/internal/model"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 func storyboardMediaFixture(t *testing.T) (*Service, *gorm.DB, map[string]any, map[string]any) {

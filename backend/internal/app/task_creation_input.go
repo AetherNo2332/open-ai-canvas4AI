@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+
+	taskmod "yingce/backend/internal/task"
 )
 
 func applyChannelCapabilityDefaults(config map[string]any, capability string, profile *ModelCapabilityConfig) {
@@ -194,26 +196,7 @@ func (s *Service) prepareTaskModelRoute(userID string, req CreateTaskRequest, ta
 }
 
 func compactPersistedValue(value interface{}) interface{} {
-	switch item := value.(type) {
-	case map[string]interface{}:
-		result := make(map[string]interface{}, len(item))
-		for key, child := range item {
-			if text, ok := child.(string); ok && strings.HasPrefix(text, "data:") {
-				result[key] = ""
-				continue
-			}
-			result[key] = compactPersistedValue(child)
-		}
-		return result
-	case []interface{}:
-		result := make([]interface{}, len(item))
-		for index, child := range item {
-			result[index] = compactPersistedValue(child)
-		}
-		return result
-	default:
-		return value
-	}
+	return taskmod.CompactPersistedValue(value)
 }
 
 func (s *Service) prepareEcommerceTaskModel(req CreateTaskRequest, normalizedInput map[string]any) error {

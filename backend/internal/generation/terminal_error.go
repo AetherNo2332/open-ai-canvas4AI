@@ -15,6 +15,9 @@ type TerminalError struct {
 	Message string
 }
 
+// TerminalStatus 让 task/runtime 通过窄接口识别上游终态，而不反向依赖 generation。
+func (e TerminalError) TerminalStatus() protocol.Status { return e.Status }
+
 func (e TerminalError) Error() string {
 	if e.TaskID == "" {
 		return e.Message

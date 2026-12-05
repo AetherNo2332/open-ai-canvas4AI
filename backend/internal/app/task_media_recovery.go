@@ -15,32 +15,18 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/repository"
+	taskmod "yingce/backend/internal/task"
 )
 
 // Recovery is keyed by the task, not a second generation or billing order.
-type mediaCheckpoint struct {
-	Mode           string                `json:"mode"`
-	Items          []mediaCheckpointItem `json:"items"`
-	StartedAt      time.Time             `json:"startedAt"`
-	Attempts       int                   `json:"attempts"`
-	ManualAttempts int                   `json:"manualAttempts"`
-	LastManualAt   time.Time             `json:"lastManualAt"`
-	// RefundedBilling 是管理员恢复已退款订单时的计费决定：charge 补扣，waive 免除。
-	// 为空时，已退款订单交付成功后也不会自动补扣。
-	RefundedBilling string `json:"refundedBilling,omitempty"`
-}
+type mediaCheckpoint = taskmod.MediaCheckpoint
 
 const (
-	refundedBillingCharge = "charge"
-	refundedBillingWaive  = "waive"
+	refundedBillingCharge = taskmod.RefundedBillingCharge
+	refundedBillingWaive  = taskmod.RefundedBillingWaive
 )
 
-type mediaCheckpointItem struct {
-	Reference  protocol.MediaReference `json:"reference"`
-	TempName   string                  `json:"tempName,omitempty"`
-	MIMEType   string                  `json:"mimeType,omitempty"`
-	ResourceID string                  `json:"resourceId,omitempty"`
-}
+type mediaCheckpointItem = taskmod.MediaCheckpointItem
 
 type mediaRecoveryError struct {
 	stage     string

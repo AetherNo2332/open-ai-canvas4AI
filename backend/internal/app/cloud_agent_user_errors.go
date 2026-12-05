@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"yingce/backend/internal/model"
+	taskmod "yingce/backend/internal/task"
 )
 
 // 这组函数与前端 web/src/lib/generation-error.ts 的 generationErrorMessage 保持同一套分类，
@@ -219,10 +220,8 @@ func actionableUpstreamReason(value string) string {
 	return ""
 }
 
-var userVisibleTaskID = regexp.MustCompile("(?i)\\btask[_-][a-z0-9][a-z0-9_-]{2,}\\b")
-
 func sanitizeUserVisibleError(value string) string {
-	return userVisibleTaskID.ReplaceAllString(redactUpstreamAddress(value), "[任务标识已隐藏]")
+	return taskmod.SanitizeUserVisibleError(value)
 }
 
 func taskErrorHasStatus(value string, statuses ...string) bool {

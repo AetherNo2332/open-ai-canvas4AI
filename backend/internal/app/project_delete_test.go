@@ -155,9 +155,10 @@ func TestDeleteUserCanvasProjectDetachesTaskScope(t *testing.T) {
 	service, db := newProjectDeleteTestService(t)
 	canvas := model.CanvasProject{ID: "canvas-delete-1", UserID: "user-1", Title: "待删除画布"}
 	seedAppCanvasDoc(t, db, &canvas, `{"id":"canvas-delete-1"}`)
-	task := model.Task{ID: "task-canvas-delete-1", UserID: "user-1", ProjectID: canvas.ID, Status: model.TaskStatusSucceeded, Prompt: "已完成"}
+	task := model.Task{ID: "task-canvas-delete-1", UserID: "user-1", ProjectID: canvas.ID, CanvasID: canvas.ID, Status: model.TaskStatusSucceeded, Prompt: "已完成"}
+	projectTask := model.Task{ID: "task-project-delete-1", UserID: "user-1", ProjectID: "project-1", CanvasID: canvas.ID, Status: model.TaskStatusSucceeded, Prompt: "项目任务"}
 	canvasLink := model.CanvasUnitLink{ID: "canvas-link-delete-1", ProjectID: "project-1", CanvasID: canvas.ID, UnitID: "unit-1", Role: "primary"}
-	for _, item := range []any{&model.CanvasShare{ID: "share-canvas-delete-1", UserID: "user-1", ProjectID: canvas.ID}, &canvasLink, &task} {
+	for _, item := range []any{&model.CanvasShare{ID: "share-canvas-delete-1", UserID: "user-1", ProjectID: canvas.ID}, &canvasLink, &task, &projectTask} {
 		if err := db.Create(item).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -174,8 +175,15 @@ func TestDeleteUserCanvasProjectDetachesTaskScope(t *testing.T) {
 	if err := db.First(&storedTask, "id = ?", task.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if storedTask.ProjectID != "" {
-		t.Fatalf("task project id = %q, want empty", storedTask.ProjectID)
+	if storedTask.ProjectID != "" || storedTask.CanvasID != "" {
+		t.Fatalf("task scope = project:%q canvas:%q, want empty", storedTask.ProjectID, storedTask.CanvasID)
+	}
+	var storedProjectTask model.Task
+	if err := db.First(&storedProjectTask, "id = ?", projectTask.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if storedProjectTask.ProjectID != "project-1" || storedProjectTask.CanvasID != "" {
+		t.Fatalf("project task scope = project:%q canvas:%q", storedProjectTask.ProjectID, storedProjectTask.CanvasID)
 	}
 	var shareCount int64
 	if err := db.Model(&model.CanvasShare{}).Where("project_id = ?", canvas.ID).Count(&shareCount).Error; err != nil {

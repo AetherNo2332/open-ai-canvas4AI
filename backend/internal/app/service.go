@@ -15,7 +15,7 @@ import (
 	"yingce/backend/internal/auth"
 	"yingce/backend/internal/canvas"
 	"yingce/backend/internal/canvas/commands"
-	"yingce/backend/internal/canvas/tasks"
+	"yingce/backend/internal/generation"
 	"yingce/backend/internal/inspirations"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
@@ -28,12 +28,16 @@ import (
 	"yingce/backend/internal/repository"
 	"yingce/backend/internal/skills"
 	"yingce/backend/internal/sms"
+	taskmod "yingce/backend/internal/task"
+	tasks "yingce/backend/internal/task/canvasbinding"
 	"yingce/backend/internal/tools"
 	"yingce/backend/internal/workbench"
 )
 
 type Service struct {
 	agentDefinitions         *agentDefinitionRegistry
+	generationEngine         *generation.Engine
+	generationOnce           sync.Once
 	repo                     *repository.Repository
 	dataDir                  string
 	cancelMu                 sync.Mutex
@@ -206,6 +210,7 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 	service.taskRouteExecutor = newTaskRouteExecutor(service)
 	service.taskWorkerCoordinator = newTaskWorkerCoordinator(service)
 	service.taskLifecycleCoordinator = newTaskLifecycleCoordinator(service)
+	service.GenerationEngine()
 	service.skills = skills.New(service.repo, service.dataDir, service.runWorkerLoop)
 	service.tools = tools.New(service.repo)
 	service.prompts = prompts.New(service.repo, promptAdminGate{svc: service})
@@ -310,62 +315,25 @@ func (s *Service) Tasks(userID string, limit int) ([]TaskSummary, error) {
 }
 
 func (s *Service) TasksWithOptions(userID string, options TaskListOptions) ([]TaskSummary, error) {
-	tasks, err := s.repo.TasksWithWorkbenchKind(userID, options.Limit, options.ProjectID, options.ActiveOnly, options.WorkbenchKind)
+	page, err := taskmod.New(s.repo).List(context.Background(), userID, taskmod.ListFilter{
+		Limit: options.Limit, ProjectID: options.ProjectID, ActiveOnly: options.ActiveOnly, WorkbenchKind: options.WorkbenchKind,
+	})
 	if err != nil {
 		return nil, err
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(userID, taskBillingTaskIDs(tasks))
-	if err != nil {
-		return nil, err
-	}
-	// Active task lists are the primary source for the canvas cancel affordance.
-	// The worker may have already logged an upstream request while the task row
-	// is waiting for its next lease update, so hydrate the list read model from
-	// the API log in one query instead of briefly exposing a stale cancel button.
-	taskIDs := make([]string, 0, len(tasks))
-	for _, task := range tasks {
-		taskIDs = append(taskIDs, task.ID)
-	}
-	providerRequestIDs, err := s.repo.LatestProviderRequestIDsForTasks(taskIDs)
-	if err != nil {
-		return nil, err
-	}
-	for index := range tasks {
-		if strings.TrimSpace(tasks[index].ProviderRequestID) != "" {
-			continue
-		}
-		if order, ok := orders[tasks[index].ID]; ok && strings.TrimSpace(order.ProviderRequestID) != "" {
-			tasks[index].ProviderRequestID = strings.TrimSpace(order.ProviderRequestID)
-			continue
-		}
-		tasks[index].ProviderRequestID = providerRequestIDs[tasks[index].ID]
-	}
-	return taskSummariesForOutputWithBilling(tasks, orders), nil
+	return taskSummariesForOutputWithBilling(page.Tasks, page.Orders), nil
 }
 
 func (s *Service) Task(userID string, id string) (*model.Task, error) {
-	task, err := s.repo.TaskForUser(userID, id)
+	value, err := taskmod.New(s.repo).Query(context.Background(), userID, id)
 	if err != nil {
 		return nil, err
 	}
-	s.hydrateTaskProviderRequestID(task)
-	return taskForOutput(*task), nil
+	return taskForOutput(*value), nil
 }
 
 func (s *Service) hydrateTaskProviderRequestID(task *model.Task) {
-	if task == nil || task.ProviderRequestID != "" {
-		return
-	}
-	if task.BillingOrderID != "" {
-		if order, err := s.repo.BillingOrder(task.BillingOrderID); err == nil {
-			task.ProviderRequestID = strings.TrimSpace(order.ProviderRequestID)
-		}
-	}
-	if task.ProviderRequestID == "" {
-		if providerRequestID, err := s.repo.LatestProviderRequestIDForTask(task.ID); err == nil {
-			task.ProviderRequestID = providerRequestID
-		}
-	}
+	taskmod.HydrateProviderRequestID(s.repo, task)
 }
 
 // 上游请求日志会在任务执行期间更新 provider 状态，终态保存前必须重新合并，避免旧任务对象覆盖可恢复 ID。

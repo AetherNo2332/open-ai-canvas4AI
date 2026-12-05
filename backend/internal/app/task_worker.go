@@ -11,6 +11,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
+	taskmod "yingce/backend/internal/task"
 )
 
 const newAPIChannel2TaskSyncMaxAge = 5 * time.Minute
@@ -359,7 +360,7 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 }
 
 func taskUsesUpstreamReportedProgress(taskType string) bool {
-	return taskType == "canvas_image" || taskType == "canvas_video" || strings.HasPrefix(taskType, "video_")
+	return taskmod.UsesUpstreamReportedProgress(taskType)
 }
 
 func taskFailureMessage(err error) string {
@@ -398,24 +399,7 @@ func taskExecutionTimeout(task *model.Task, policy RuntimeTaskPolicy) time.Durat
 }
 
 func taskExecutionTimeoutWithPolicy(taskType string, policy RuntimeTaskPolicy) time.Duration {
-	switch {
-	case strings.HasPrefix(taskType, "canvas_video") || strings.HasPrefix(taskType, "video_"):
-		return max(time.Duration(policy.VideoTimeoutMinutes)*time.Minute, 5*time.Minute)
-	case strings.HasPrefix(taskType, "canvas_image"):
-		return time.Duration(policy.ImageTimeoutMinutes) * time.Minute
-	case strings.HasPrefix(taskType, "canvas_audio"):
-		return time.Duration(policy.AudioTimeoutMinutes) * time.Minute
-	case strings.HasPrefix(taskType, "canvas_text"):
-		return time.Duration(policy.TextTimeoutMinutes) * time.Minute
-	case taskType == model.TaskTypeTimelineTranscription:
-		// 本地转写受媒体时长影响，给出独立宽松超时。
-		return 20 * time.Minute
-	case taskType == model.TaskTypeTimelineRender:
-		// 渲染是整条时间线的重编码，耗时随长度线性增长。
-		return 60 * time.Minute
-	default:
-		return time.Duration(policy.DefaultTimeoutMinutes) * time.Minute
-	}
+	return taskmod.ExecutionTimeoutWithPolicy(taskType, policy)
 }
 
 func (s *Service) shouldDeferProviderTask(task model.Task, decryptedInput string, err error) bool {
@@ -467,7 +451,7 @@ func (s *Service) protocolDetachedPolling(interfaceType string) bool {
 }
 
 func isVideoTaskType(taskType string) bool {
-	return strings.HasPrefix(taskType, "canvas_video") || strings.HasPrefix(taskType, "video_")
+	return taskmod.IsVideoTaskType(taskType)
 }
 
 // shouldDeferVideoProviderTask 保留给旧测试和内部调用方；新逻辑统一覆盖视频与异步图片。
@@ -513,13 +497,7 @@ func newAPIChannel2TaskSyncExpired(task model.Task, err error, now time.Time) bo
 }
 
 func taskTimeoutMessage(taskType string) string {
-	if strings.HasPrefix(taskType, "canvas_video") || strings.HasPrefix(taskType, "video_") {
-		return "视频生成等待超时，请稍后到任务中心查看或重试。"
-	}
-	if strings.HasPrefix(taskType, "canvas_image") {
-		return "图片生成等待超时，请稍后重试。"
-	}
-	return "任务执行超时，请稍后重试。"
+	return taskmod.TimeoutMessage(taskType)
 }
 
 func (s *Service) enforceClaimedTaskFeaturePolicy(task *model.Task, admissionInput map[string]any, terminal *taskTerminalCoordinator) (bool, error) {

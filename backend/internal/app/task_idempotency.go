@@ -1,22 +1,15 @@
 package app
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 
 	cp "yingce/backend/internal/creationplatform"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	taskmod "yingce/backend/internal/task"
 )
 
-const (
-	taskIdempotencyApplication = "tasks"
-	maxTaskIdempotencyKeyLen   = 160
-)
+const taskIdempotencyApplication = "tasks"
 
 func recordPreparedRoutedModel(routed *RoutedModel, prep ...*creationTaskPreparation) {
 	if len(prep) == 0 || prep[0] == nil || routed == nil {
@@ -90,19 +83,7 @@ func (s *Service) submitTaskThroughPlatform(userID string, req CreateTaskRequest
 }
 
 func taskSubmissionIdempotencyKey(req CreateTaskRequest) (string, error) {
-	key := strings.TrimSpace(req.IdempotencyKey)
-	if key == "" {
-		key = strings.TrimSpace(req.ClientOperationID)
-	}
-	if key == "" && req.Input != nil {
-		if metadata, ok := req.Input["metadata"].(map[string]any); ok {
-			key = strings.TrimSpace(stringValue(metadata["clientOperationId"]))
-		}
-	}
-	if len(key) > maxTaskIdempotencyKeyLen {
-		return "", cp.NewError(cp.CodeInvalidRequest, "幂等键不能超过 160 个字符")
-	}
-	return key, nil
+	return taskmod.SubmissionKey(req.IdempotencyKey, req.ClientOperationID, req.Input)
 }
 
 func taskSubmissionFingerprint(req CreateTaskRequest) (string, error) {
@@ -110,95 +91,60 @@ func taskSubmissionFingerprint(req CreateTaskRequest) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encoded, err := json.Marshal([]any{
-		strings.TrimSpace(req.ProjectID),
-		strings.TrimSpace(req.Type),
-		strings.TrimSpace(req.Operation),
-		strings.TrimSpace(req.Prompt),
-		strings.TrimSpace(req.Provider),
-		strings.TrimSpace(req.Model),
-		strings.TrimSpace(req.LogicalModelID),
-		strings.ToLower(strings.TrimSpace(req.RouteKind)),
-		normalizedInput,
+	return taskmod.Fingerprint(taskmod.FingerprintInput{
+		ProjectID: req.ProjectID, Type: req.Type, Operation: req.Operation, Prompt: req.Prompt,
+		Provider: req.Provider, Model: req.Model, LogicalModelID: req.LogicalModelID, RouteKind: req.RouteKind,
+		Input: normalizedInput,
 	})
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(encoded)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func ensureTaskInputClientOperationID(normalizedInput map[string]any, clientOperationID string) {
-	id := strings.TrimSpace(clientOperationID)
-	if id == "" || normalizedInput == nil {
-		return
-	}
-	metadata, _ := normalizedInput["metadata"].(map[string]any)
-	if metadata == nil {
-		metadata = map[string]any{}
-		normalizedInput["metadata"] = metadata
-	}
-	if stringValue(metadata["clientOperationId"]) == "" {
-		metadata["clientOperationId"] = id
-	}
+	taskmod.EnsureInputClientOperationID(normalizedInput, clientOperationID)
 }
 
 func (s *Service) serializeAdmittedTaskInput(req CreateTaskRequest, normalizedInput map[string]any) (string, error) {
-	ensureTaskInputClientOperationID(normalizedInput, req.ClientOperationID)
-	if err := s.protectTaskSecrets(normalizedInput); err != nil {
-		return "", err
-	}
-	inputJSON, err := json.Marshal(normalizedInput)
-	if err != nil {
-		return "", fmt.Errorf("序列化任务输入失败：%w", err)
-	}
-	return string(inputJSON), nil
+	return taskmod.SerializeInput(func(input map[string]any) error { return s.protectTaskSecrets(input) }, normalizedInput, req.ClientOperationID)
 }
 
 func (s *Service) persistAdmittedTask(userID string, req CreateTaskRequest, task *model.Task, normalizedInput map[string]any, billingOrder *model.BillingOrder, policy RuntimePolicySetting) (*model.Task, error) {
-	inputJSON, err := s.serializeAdmittedTaskInput(req, normalizedInput)
+	value, err := taskmod.PersistAdmitted(persistHost{service: s, req: req, policy: policy}, taskmod.PersistRequest{
+		UserID: userID, Task: task, Input: normalizedInput, Order: billingOrder,
+		ClientOperationID: req.ClientOperationID, ActiveTaskLimit: policy.Task.ActiveTaskLimit,
+		AfterCreate: req.afterTaskCreate,
+	})
 	if err != nil {
-		return nil, err
+		return nil, taskRuleError(err)
 	}
-	task.InputJSON = inputJSON
-	if billingOrder != nil {
-		task.BillingOrderID = billingOrder.ID
-	}
-	err = s.createTaskWithinStorageQuota(task, billingOrder, policy, req.afterTaskCreate)
-	if errors.Is(err, repository.ErrActiveTaskLimit) {
-		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))
-	}
-	if errors.Is(err, repository.ErrInsufficientCredits) {
-		return nil, BadAuthRequest("积分不足，请先使用兑换码充值")
-	}
-	if errors.Is(err, repository.ErrLogicalModelUnavailable) {
-		return nil, BadAuthRequest("所选模型已停用、归档或配置已更新，请重新选择")
-	}
-	if err != nil {
-		// 幂等准入：Agent 的 admission ID 是确定性任务 ID，worker 在"任务已落库、
-		// 但运行检查点未落库"之间崩溃后必然用同一 ID 重投。此时任务与计费都已存在，
-		// 必须返回既有任务，而不是把它当成准入失败再回写一条假失败工具结果。
-		if existing := s.cloudAgentTaskForAdmissionID(userID, req); existing != nil {
-			return taskForOutput(*existing), nil
-		}
-		return nil, err
-	}
-	s.recordActivity(userID, "task", 1)
-	_ = s.log(userID, task.ID, "info", "任务已进入队列", "")
-	return taskForOutput(*task), nil
+	return taskForOutput(*value), nil
+}
+
+// persistHost 把 Service 的密钥保护、配额写入、admission 回放与审计接到 task 端口。
+type persistHost struct {
+	service *Service
+	req     CreateTaskRequest
+	policy  RuntimePolicySetting
+}
+
+func (h persistHost) ProtectSecrets(input map[string]any) error {
+	return h.service.protectTaskSecrets(input)
+}
+
+func (h persistHost) CreateTaskWithinQuota(value *model.Task, order *model.BillingOrder, after repository.TaskCreateHook) error {
+	return h.service.createTaskWithinStorageQuota(value, order, h.policy, after)
+}
+
+func (h persistHost) AdmissionTaskForID(userID, taskID string) *model.Task {
+	return h.service.cloudAgentTaskForAdmissionID(userID, h.req)
+}
+
+func (h persistHost) RecordActivity(userID, activity string, count int) {
+	h.service.recordActivity(userID, activity, count)
+}
+
+func (h persistHost) Log(userID, taskID, level, message, payload string) error {
+	return h.service.log(userID, taskID, level, message, payload)
 }
 
 func taskInputClientOperationID(raw string) string {
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-	var input struct {
-		Metadata struct {
-			ClientOperationID string `json:"clientOperationId"`
-		} `json:"metadata"`
-	}
-	if json.Unmarshal([]byte(raw), &input) != nil {
-		return ""
-	}
-	return strings.TrimSpace(input.Metadata.ClientOperationID)
+	return taskmod.InputClientOperationID(raw)
 }

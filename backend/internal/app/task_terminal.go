@@ -2,7 +2,7 @@ package app
 
 import (
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/taskruntime"
+	"yingce/backend/internal/task/runtime"
 )
 
 // 任务终态的业务策略归 internal/taskruntime 所有；这里保留既有调用点的

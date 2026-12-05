@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/model"
+	taskmod "yingce/backend/internal/task"
 
 	"gorm.io/gorm"
 )
@@ -519,50 +520,15 @@ func (s *Service) RegisterTaskOutputFromTask(task model.Task) error {
 }
 
 func taskOutputMediaType(taskType string) string {
-	if strings.Contains(strings.ToLower(taskType), "video") {
-		return "video"
-	}
-	return "image"
+	return taskmod.OutputMediaType(taskType)
 }
 
 func taskOutputResource(raw string, taskType string) (string, string) {
-	if strings.TrimSpace(raw) == "" {
-		return "", ""
-	}
-	var value any
-	if json.Unmarshal([]byte(raw), &value) != nil {
-		return "", ""
-	}
-	return findTaskOutputResource(value, taskOutputMediaType(taskType))
+	return taskmod.OutputResource(raw, taskType)
 }
 
 func findTaskOutputResource(value any, mediaType string) (string, string) {
-	switch item := value.(type) {
-	case []any:
-		for _, child := range item {
-			if id, kind := findTaskOutputResource(child, mediaType); id != "" {
-				return id, kind
-			}
-		}
-	case map[string]any:
-		for _, key := range []string{"resourceId", "storageKey", "url", "dataUrl", "resultUrl", "outputUrl"} {
-			if raw, ok := item[key].(string); ok {
-				text := strings.TrimSpace(raw)
-				if strings.HasPrefix(text, "resource:") {
-					return strings.TrimPrefix(text, "resource:"), mediaType
-				}
-				if id := resourceIDFromFileURL(text); id != "" {
-					return id, mediaType
-				}
-			}
-		}
-		for _, child := range item {
-			if id, kind := findTaskOutputResource(child, mediaType); id != "" {
-				return id, kind
-			}
-		}
-	}
-	return "", ""
+	return taskmod.FindOutputResource(value, mediaType)
 }
 
 func (s *Service) ensureGeneratedProjectAsset(task model.Task, projectID string, shotID string, resourceID string, mediaType string) (string, error) {

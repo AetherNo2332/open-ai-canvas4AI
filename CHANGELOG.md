@@ -1,4 +1,16 @@
 # CHANGELOG
+## v1.8.3(8d29530)
+
+- 修复画布任务 ProjectID 语义回归：命令提交与分镜拆分恢复 ProjectID = canvasID，同时继续双写 CanvasID；Agent 读画布、`task_get`、运行上下文重建与节点新版本校验恢复原有行为。
+- 视频任务前置校验恢复只覆盖 `video_*`，canvas_video 不再被误拦；删除画布时清理任务 canvas_id 残留，项目任务保留真实项目归属。
+- 补 v117 回填的 Postgres 用例（未配置测试库时跳过）；v117 列与迁移期双读保持不变。
+
+## v1.8.3(2f61c6c)
+
+- 任务系统拆为独立 `backend/internal/task` 域包：查询/列表、创建预检与幂等、准入、重试/取消、输出摘要、worker 策略、配额、媒体项目归属与恢复素材登记由 task 拥有；app 只保留窄 host 适配与错误映射。
+- 画布任务包 `canvas/tasks` 迁为 `task/canvasbinding`，`taskruntime` 合并为 `task/runtime`；`canvas/commands` 去掉任务语义，引用校验走通用入口，宿主写入由显式 `HostPolicy` 决定规范化与版本门禁。
+- Schema 117 为 `tasks` 增加 `canvas_id`，从任务绑定与旧画布归属幂等回填；新画布任务写真实项目 ID 与独立画布 ID，任务列表在迁移期同时匹配两者。
+- 无 HTTP 协议变化；升级会执行一次 v117 回填迁移，建议先在测试库确认回填数量与旧数据双读结果。
 ## v1.8.3(95e06f3)
 
 - Cloud Agent 工具回执按语义族收口：简单写 CRUD 成功只回 `done` 与后续必须引用的最小 ID（节点、批次、任务、会话），失败只回 `err` 与一句短因；`canvas` 复合命令失败附带首错步 `stepIndex` / `step`，成功仍保留读取输出。

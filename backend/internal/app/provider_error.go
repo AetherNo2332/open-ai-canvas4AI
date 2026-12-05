@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	taskmod "yingce/backend/internal/task"
 )
 
-const contentModerationErrorCode = "sensitive_words_detected"
+const contentModerationErrorCode = taskmod.ContentModerationErrorCode
 
 const contentModerationRetryMessage = "内容审核未通过，请修改提示词后重新生成；原任务不能直接重试"
 
@@ -158,5 +160,5 @@ func normalizedProviderErrorCode(value any) string {
 }
 
 func isContentModerationFailure(value string) bool {
-	return strings.Contains(strings.ToLower(value), contentModerationErrorCode)
+	return taskmod.IsContentModerationFailure(value)
 }

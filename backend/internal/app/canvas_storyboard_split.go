@@ -12,10 +12,10 @@ import (
 	"yingce/backend/internal/kernel"
 
 	"yingce/backend/internal/canvas/commands"
-	"yingce/backend/internal/canvas/tasks"
 	"yingce/backend/internal/identity"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 // 分镜拆镜脚本的统一入口：画布按钮和 Agent 都从这里提交。服务端从画布组装提示词、冻结重拆范围，
@@ -152,7 +152,7 @@ func (s *Service) prepareCanvasStoryboardSplit(userID, canvasID string, req Canv
 	if err != nil {
 		return nil, err
 	}
-	plan.Prepared.Task.ProjectID = canvasID
+	plan.Prepared.Task.ProjectID, plan.Prepared.Task.CanvasID = canvasID, canvasID
 	var normalized map[string]any
 	if err := json.Unmarshal([]byte(plan.Prepared.Task.InputJSON), &normalized); err != nil {
 		return nil, err

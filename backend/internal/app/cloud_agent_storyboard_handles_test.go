@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"yingce/backend/internal/canvas/commands"
-	"yingce/backend/internal/canvas/tasks"
 	"yingce/backend/internal/identity"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 func TestStoryboardStableHandlesFollowIdentityAcrossInputOrder(t *testing.T) {

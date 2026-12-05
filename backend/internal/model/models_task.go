@@ -27,6 +27,7 @@ type Task struct {
 	TraceID                      string                   `json:"-" gorm:"index;size:96"`
 	RequestID                    string                   `json:"-" gorm:"index;size:96"`
 	ProjectID                    string                   `json:"projectId" gorm:"index;size:80;index:idx_tasks_user_project_created,priority:2"`
+	CanvasID                     string                   `json:"canvasId,omitempty" gorm:"index;size:80"`
 	Type                         string                   `json:"type" gorm:"index;size:64"`
 	Status                       TaskStatus               `json:"status" gorm:"index;size:24;index:idx_tasks_status_created,priority:1;index:idx_tasks_claim,priority:1;index:idx_tasks_provider_cancel,priority:1"`
 	Stage                        string                   `json:"stage" gorm:"size:80"`

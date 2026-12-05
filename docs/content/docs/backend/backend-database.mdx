@@ -5,7 +5,7 @@ description: 影策后端核心持久化表与状态边界
 
 ## 画布结构化字段真相源与旧文档列下线（Schema 115–116）
 
-版本 115 `canvas_structured_field_source` 引入 S1 结构化画布实体与字段行表，并在迁移事务内把现存 `canvas_projects.payload_json` 无损展开并逐字段对拍校验（失败则整批回滚）；版本 116 `drop_canvas_payload_json` 在校验全部数据已进入 S1 真相源后，物理移除 `canvas_projects.payload_json` 列：
+版本 115 `canvas_structured_field_source` 引入 S1 结构化画布实体与字段行表，并在迁移事务内把现存 `canvas_projects.payload_json` 无损展开并逐字段对拍校验（失败则整批回滚）；版本 116 `drop_canvas_payload_json` 在校验全部数据已进入 S1 真相源后，物理移除 `canvas_projects.payload_json` 列；版本 117 `task_canvas_scope` 为 `tasks` 增加 `canvas_id`（最长 80 字、带索引），先按 `canvas_task_bindings.canvas_id` 回填绑定任务，再对同一用户名下 `project_id` 命中 `canvas_projects.id` 的旧任务回填旧画布 ID。`project_id` 保持原值以支持迁移期双读，`/tasks?projectId=` 同时匹配真实项目和旧画布 ID；回填只填空值，重复执行幂等：
 
 | 表 | 主键与索引 | 用途与关键边界 |
 | --- | --- | --- |

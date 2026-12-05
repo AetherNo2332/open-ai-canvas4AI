@@ -155,6 +155,19 @@ func layerViolation(from, to string) bool {
 	}
 }
 
+// taskModuleImportViolation 冻结 task 独立模块的单向依赖：canvas 命令面与
+// generation 不反向 import task；task 自身回上层的规则由 layerViolation 统一拦截。
+// 迁移期间允许 app 适配层经 task 门面访问，禁止的是命令/generation 域包直接依赖。
+func taskModuleImportViolation(from, sourceDir, imported string) bool {
+	if layerOf(imported) != "task" {
+		return false
+	}
+	if from == "generation" {
+		return true
+	}
+	return sourceDir == "canvas/commands" || strings.HasPrefix(sourceDir, "canvas/commands/")
+}
+
 func DecodeBaseline(body []byte) (Baseline, error) {
 	var baseline Baseline
 	if err := json.Unmarshal(body, &baseline); err != nil {
@@ -348,6 +361,9 @@ func (s *scanner) dependencyFindings(src *source) []Finding {
 		}
 		if to := layerOf(rest); layerViolation(from, to) {
 			findings = append(findings, Finding{ID: src.path + ":import:" + imported, Rule: "dependency", Value: 1, Detail: "internal/" + from + " must not import internal/" + to + " (AGENTS.md section 3 call chain)"})
+		}
+		if sourceDir := strings.TrimPrefix(filepath.ToSlash(filepath.Dir(src.path)), "internal/"); taskModuleImportViolation(from, sourceDir, rest) {
+			findings = append(findings, Finding{ID: src.path + ":import:" + imported, Rule: "dependency", Value: 1, Detail: "internal/" + from + " must not import internal/" + rest + " (task module stays independent)"})
 		}
 		if detail, banned := s.agentMemoryRootImportViolation(src, rest); banned {
 			findings = append(findings, Finding{ID: src.path + ":import:" + imported, Rule: "dependency", Value: 1, Detail: detail})

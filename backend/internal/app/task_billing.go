@@ -2,7 +2,7 @@ package app
 
 import (
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/taskruntime"
+	"yingce/backend/internal/task/runtime"
 )
 
 // 任务计费的状态迁移与核对策略归 internal/taskruntime 所有；这里保留既有

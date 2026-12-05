@@ -1,1 +1,77 @@
-[]
+[
+  {
+    "from": "internal/canvas/commands/generate/main.go:func:ts:complexity",
+    "to": "internal/task/canvasbinding/generate/main.go:func:ts:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/commands/host_mutation.go:func:Service.ExecuteHost.func1:complexity",
+    "to": "internal/canvas/commands/host_mutation.go:func:Service.ExecuteHostPolicy.func1:complexity",
+    "reason": "宿主写入改为显式 HostPolicy，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/commands/host_mutation.go:func:Service.ExecuteHost:lines",
+    "to": "internal/canvas/commands/host_mutation.go:func:Service.ExecuteHostPolicy:lines",
+    "reason": "宿主写入改为显式 HostPolicy，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/emotion.go:func:CompositeEmotion:complexity",
+    "to": "internal/task/canvasbinding/emotion.go:func:CompositeEmotion:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/materializer.go:func:Service.Materialize.func1:complexity",
+    "to": "internal/task/canvasbinding/materializer.go:func:Service.Materialize.func1:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/materializer.go:func:Service.Materialize.func1:lines",
+    "to": "internal/task/canvasbinding/materializer.go:func:Service.Materialize.func1:lines",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/materializer.go:func:Service.Materialize:complexity",
+    "to": "internal/task/canvasbinding/materializer.go:func:Service.Materialize:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/materializer.go:func:Service.Materialize:lines",
+    "to": "internal/task/canvasbinding/materializer.go:func:Service.Materialize:lines",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/materializer.go:func:Service.materializeOutputs.func1:complexity",
+    "to": "internal/task/canvasbinding/materializer.go:func:Service.materializeOutputs.func1:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/media_versions.go:func:settleMediaVersion:complexity",
+    "to": "internal/task/canvasbinding/media_versions.go:func:settleMediaVersion:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/previs.go:func:Service.SubmitPrevis.func1:complexity",
+    "to": "internal/task/canvasbinding/previs.go:func:Service.SubmitPrevis.func1:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/service.go:func:Service.Submit.func1:complexity",
+    "to": "internal/task/canvasbinding/service.go:func:Service.Submit.func1:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/service.go:func:Service.Submit.func1:lines",
+    "to": "internal/task/canvasbinding/service.go:func:Service.Submit.func1:lines",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/service.go:func:Service.Submit:lines",
+    "to": "internal/task/canvasbinding/service.go:func:Service.Submit:lines",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  },
+  {
+    "from": "internal/canvas/tasks/structured.go:func:validateConsumer:complexity",
+    "to": "internal/task/canvasbinding/structured.go:func:validateConsumer:complexity",
+    "reason": "迁移到 task 模块，复杂度/行数债额不变"
+  }
+]

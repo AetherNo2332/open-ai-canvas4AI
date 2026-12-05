@@ -15,10 +15,10 @@ import (
 	"yingce/backend/internal/canvas/contract"
 	"yingce/backend/internal/canvas/mediaversions"
 	"yingce/backend/internal/canvas/references"
-	"yingce/backend/internal/canvas/tasks"
 	"yingce/backend/internal/identity"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	tasks "yingce/backend/internal/task/canvasbinding"
 )
 
 func validateCloudAgentStoryboardInput(arguments string, a cloudAgentMediaArgs) error {
@@ -238,7 +238,7 @@ func registerCloudAgentStoryboardTask(repo *repository.Repository, run *model.Cl
 		return err
 	}
 	req := commands.Command{Protocol: 1, CanvasID: canvasID, DocumentEpoch: epoch.Epoch, ClientID: p.ClientID, OperationID: "media-version:" + task.ID, BaseRevision: snap.Revision}
-	_, _, err = cs.ExecuteHost(context.Background(), p, req, "task_submit", map[string]any{"taskId": task.ID, "intent": plan.Args.Intent}, false, func(tx *repository.Repository, doc commands.Document) (commands.Document, map[string]bool, error) {
+	_, _, err = cs.ExecuteHostPolicy(context.Background(), p, req, commands.HostPolicy{RequireNormalizedReferences: true, CheckCommandVersions: true}, "task_submit", map[string]any{"taskId": task.ID, "intent": plan.Args.Intent}, false, func(tx *repository.Repository, doc commands.Document) (commands.Document, map[string]bool, error) {
 		if err = projectCloudAgentMediaNode(tx, run.UserID, canvasID, doc, input, plan, task); err != nil {
 			return nil, nil, err
 		}

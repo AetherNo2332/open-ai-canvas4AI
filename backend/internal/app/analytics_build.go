@@ -11,6 +11,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	taskmod "yingce/backend/internal/task"
 )
 
 func normalizeAnalyticsFilter(query AnalyticsQuery) repository.AnalyticsFilter {
@@ -420,16 +421,7 @@ func percentile(values []int64, quantile float64) int64 {
 }
 
 func capabilityFromTaskType(taskType string) string {
-	value := strings.ToLower(taskType)
-	for _, capability := range []string{"video", "image", "audio", "text"} {
-		if strings.Contains(value, capability) {
-			return capability
-		}
-	}
-	if strings.Contains(value, "storyboard") || strings.Contains(value, "agent") {
-		return "text"
-	}
-	return ""
+	return taskmod.CapabilityFromTaskType(taskType)
 }
 
 func hasCreationDimensionFilter(filter repository.AnalyticsFilter) bool {

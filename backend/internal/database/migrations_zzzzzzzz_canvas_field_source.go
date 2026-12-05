@@ -14,11 +14,10 @@ import (
 	"yingce/backend/internal/model"
 )
 
-// CurrentSchemaVersion drops legacy canvas_projects.payload_json after v115 backfill,
+// v116 drops legacy canvas_projects.payload_json after v115 backfill,
 // establishing S1 canvas_entities/canvas_fields as the sole durable source of truth.
-const CurrentSchemaVersion int64 = 116
-
 const (
+	dropCanvasPayloadJSONVersion        int64 = 116
 	canvasStructuredFieldSourceVersion  int64 = 115
 	canvasStructuredFieldSourceChecksum       = "sha256:canvas-structured-field-source-v115-20261204"
 	dropCanvasPayloadJSONChecksum             = "sha256:drop-canvas-payload-json-v116-20261205"
@@ -41,7 +40,7 @@ func init() {
 			apply:    migrateCanvasStructuredSource,
 		},
 		migration{
-			version:  CurrentSchemaVersion,
+			version:  dropCanvasPayloadJSONVersion,
 			name:     "drop_canvas_payload_json",
 			checksum: dropCanvasPayloadJSONChecksum,
 			apply:    migrateDropCanvasPayloadJSON,

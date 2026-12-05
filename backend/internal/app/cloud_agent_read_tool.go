@@ -10,6 +10,7 @@ import (
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
+	taskmod "yingce/backend/internal/task"
 )
 
 // cloudAgentReadTool dispatches read-only tools. Write tools never reach this
@@ -268,7 +269,7 @@ func cloudAgentReadTask(repo *repository.Repository, userID string, state *cloud
 	if err := decodeCloudAgentJSONObject(call.Function.Arguments, &args); err != nil {
 		return nil, cloudAgentJSONArgumentError(err)
 	}
-	task, err := repo.TaskForUser(userID, args.TaskID)
+	task, err := taskmod.New(repo).Query(context.Background(), userID, args.TaskID)
 	if err != nil {
 		return nil, err
 	}
