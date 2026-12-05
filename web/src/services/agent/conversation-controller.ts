@@ -714,6 +714,14 @@ export class AgentConversationController {
         return receipt.changed;
     }
 
+    /** 置顶是 UI 本地元数据，只写入本地记录的 adapterData，不进入任何请求或后端契约。 */
+    setConversationPinned(id: string, pinned: boolean) {
+        const record = this.document.conversations.find((item) => item.id === id);
+        if (this.disposed || !record) return;
+        this.patchRecord(id, { adapterData: { ...record.adapterData, pinned } });
+        this.schedulePersist();
+    }
+
     async archiveConversation(id: string) {
         const record = this.document.conversations.find((item) => item.id === id);
         if (this.disposed || !record || this.submissions.has(id)) return false;

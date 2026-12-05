@@ -5,7 +5,7 @@ import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
 
 // Exercise Pi's actual validator against the Go-generated schema, rather than
 // recreating a second contract in TypeScript.
-const artifact = JSON.parse(await readFile(new URL("../../harness/TOOL_SCHEMA.json", import.meta.url), "utf8"));
+const artifact = JSON.parse(await readFile(new URL("../harness/TOOL_SCHEMA.json", import.meta.url), "utf8"));
 
 const cases: [string, ToolCall["arguments"], boolean][] = [
   ["storyboard", {action:"split",nodeId:"b",channelId:"c",channelModelKey:"m"}, false],

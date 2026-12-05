@@ -27,7 +27,8 @@ import { useAgentPanelLayout } from "./use-agent-panel-layout";
 import { AGENT_ATTACHMENT_MAX, appendAgentNodeReferences, checkAgentAttachmentFiles, removeAgentNodeReference, type AgentAttachmentState } from "@/lib/agent/agent-attachments";
 import type { CloudAgentChatAttachment } from "./agent-attachments";
 import { AgentContextRing, AgentApprovalCard, AgentComposerControls } from "./agent-panel-controls";
-import { AgentHistoryView, AgentLauncher, AgentPanelHeader } from "./agent-panel-chrome";
+import { AgentLauncher, AgentPanelHeader } from "./agent-panel-chrome";
+import { AgentSessionSidebar } from "./agent-session-sidebar";
 import { AgentContextTraceView } from "./agent-trace-view";
 import { AgentPanelSettings } from "./agent-panel-settings";
 import { AgentImageApprovalSettings } from "./agent-image-approval-settings";
@@ -1077,14 +1078,18 @@ export function AgentPanel({
             </motion.div>
         ) : view === "history" ? (
             <motion.div key="history" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
-                <AgentHistoryView
+                <AgentSessionSidebar
                     conversations={state.conversations}
                     activeConversationId={state.activeConversationId}
                     theme={theme}
-                    onBack={() => setView("chat")}
                     onNew={newConversation}
                     onOpen={openConversation}
                     onDelete={(id) => void controller?.archiveConversation(id)}
+                    onTogglePin={(id) => {
+                        const record = state.conversations.find((item) => item.id === id);
+                        controller?.setConversationPinned(id, record?.adapterData?.pinned !== true);
+                    }}
+                    onClose={() => setView("chat")}
                 />
             </motion.div>
         ) : (
