@@ -114,7 +114,7 @@ func isAgentParallelToolCallsCompatibilityError(err error) bool {
 	message := strings.ToLower(err.Error())
 	var payloadErr providerPayloadError
 	if errors.As(err, &payloadErr) {
-		message += " " + strings.ToLower(payloadErr.raw)
+		message += " " + strings.ToLower(payloadErr.Raw())
 	}
 	var httpErr providerHTTPError
 	if errors.As(err, &httpErr) {
@@ -415,7 +415,7 @@ func isAgentToolChoiceCompatibilityError(err error) bool {
 	message := strings.ToLower(err.Error())
 	var payloadErr providerPayloadError
 	if errors.As(err, &payloadErr) {
-		message += " " + strings.ToLower(payloadErr.raw)
+		message += " " + strings.ToLower(payloadErr.Raw())
 	}
 	var httpErr providerHTTPError
 	if errors.As(err, &httpErr) {

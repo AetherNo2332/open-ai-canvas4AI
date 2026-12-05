@@ -1,4 +1,9 @@
 # CHANGELOG
+## v1.8.3(6ee60e5)
+
+- 完成后端画布生成域引擎 `generation.Engine` 落地与组合根接入：将声明式协议执行、请求签名（Bearer / Header / Query / Basic / Anthropic / Gemini / Volcengine-V4 / AWS-SigV4 / TC3）、异步轮询与分离式回查、取消与故障恢复查询、进度提取以及统一契约/错误分类收拢到 `internal/generation`，并由 `app.Service` 统一构造注入执行；清空 5 项 `internal/architecture/baseline.json` 复杂度/行数存量债务并下调 `provider_http_client.go` 行数基线。
+- 无数据库迁移或外部接口协议破坏性变更，保留现有任务中心、云端工作流与遗留协议兼容回退路径。
+
 ## v1.8.3(99996ea)
 
 - 完成画布结构化字段真相源与统一写核切换（S1-1 ~ S1-4）：新增 `canvas_entities`（实体级版本/世代/软删）与 `canvas_fields`（可逆叶路径字段行）双驱动结构表、`fieldsource` 无损展开与装配编解码器，`commands` 写核切换为按字段/实体差量提交并直接生成 `Receipt.Inverse` 与差量资源追踪。

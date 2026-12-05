@@ -102,14 +102,15 @@ func TestReferenceTransportResolutionDoesNotTrustTaskConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.mediaTransport.Image != "url" || resolved.mediaTransport.Audio != "base64" {
+	resolvedTransport := resolved.MediaTransport()
+	if resolvedTransport.Image != "url" || resolvedTransport.Audio != "base64" {
 		t.Fatal("client bypassed channel policy")
 	}
 	var decoded providerConfig
 	if err = json.Unmarshal([]byte(`{"mediaTransport":{"image":"url"}}`), &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if decoded.mediaTransport != (ReferenceMediaTransport{}) {
+	if decoded.MediaTransport() != (ReferenceMediaTransport{}) {
 		t.Fatal("internal policy deserialized from task")
 	}
 }
@@ -123,14 +124,16 @@ func TestReferenceTransportLocalResourceURLBase64AndOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := providerMedia{StorageKey: "resource:" + resource.ID, URL: "https://wrong.example.com/stale.png", DataURL: "data:image/png;base64,c3RhbGU="}
-	input := canvasGenerationInput{Mode: "image", Config: providerConfig{mediaTransport: ReferenceMediaTransport{Image: "url"}}, ReferenceImages: []providerMedia{original}}
+	var urlCfg providerConfig
+	urlCfg.SetMediaTransport(ReferenceMediaTransport{Image: "url"})
+	input := canvasGenerationInput{Mode: "image", Config: urlCfg, ReferenceImages: []providerMedia{original}}
 	if err = s.hydrateGenerationMedia("synthetic-owner", &input, providerMediaHydrationPolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(input.ReferenceImages[0].URL, "https://canvas.example.com/api/public/resources/") || input.ReferenceImages[0].DataURL != "" {
 		t.Fatal("local resource did not become a signed URL")
 	}
-	input.Config.mediaTransport.Image = "base64"
+	input.Config.SetMediaTransport(ReferenceMediaTransport{Image: "base64"})
 	input.ReferenceImages = []providerMedia{original}
 	if err = s.hydrateGenerationMedia("synthetic-owner", &input, providerMediaHydrationPolicy{preferURL: true}); err != nil {
 		t.Fatal(err)
@@ -146,7 +149,9 @@ func TestReferenceTransportLocalResourceURLBase64AndOwnership(t *testing.T) {
 
 func TestReferenceTransportIndependentKindsAndNoPaidFallback(t *testing.T) {
 	s := &Service{}
-	input := canvasGenerationInput{Mode: "video", Config: providerConfig{mediaTransport: ReferenceMediaTransport{Image: "base64", Audio: "base64"}}, ReferenceImages: []providerMedia{{DataURL: testReferenceImageDataURL, URL: "https://example.com/stale"}}, ReferenceAudios: []providerMedia{{DataURL: "data:audio/wav;base64,YQ==", URL: "https://example.com/stale.wav"}}}
+	var cfg providerConfig
+	cfg.SetMediaTransport(ReferenceMediaTransport{Image: "base64", Audio: "base64"})
+	input := canvasGenerationInput{Mode: "video", Config: cfg, ReferenceImages: []providerMedia{{DataURL: testReferenceImageDataURL, URL: "https://example.com/stale"}}, ReferenceAudios: []providerMedia{{DataURL: "data:audio/wav;base64,YQ==", URL: "https://example.com/stale.wav"}}}
 	if err := s.hydrateGenerationMedia("synthetic-user", &input, providerMediaHydrationPolicy{}); err != nil {
 		t.Fatal(err)
 	}

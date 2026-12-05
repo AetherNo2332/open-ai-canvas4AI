@@ -1,12 +1,24 @@
 package generation
 
 import (
-	"fmt"
+	"encoding/base64"
+	"errors"
 	"net/http"
-	"time"
+	"strings"
 
+	"yingce/backend/internal/kernel"
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/outbound"
+	"yingce/backend/internal/platform"
+	"yingce/backend/internal/protocol"
 )
+
+// ReferenceMediaTransport 描述参考素材在渠道或模型侧的发送策略。
+type ReferenceMediaTransport struct {
+	Image string `json:"image,omitempty"`
+	Audio string `json:"audio,omitempty"`
+	Video string `json:"video,omitempty"`
+}
 
 // Input 是画布生成任务的统一输入合同。
 type Input struct {
@@ -24,13 +36,18 @@ type Input struct {
 	ImageCapability *ImageCapabilityConfig `json:"-"`
 	StreamText      bool                   `json:"-"`
 	MaxOutputTokens int                    `json:"-"`
-	OnTextDelta     func(string)           `json:"-"`
-	VideoCapability *VideoCapabilityConfig `json:"-"`
+	// CapabilityMaxOutputTokens 是渠道模型能力声明的输出上限（0 = 未声明）。
+	CapabilityMaxOutputTokens int                    `json:"-"`
+	OnTextDelta               func(string)           `json:"-"`
+	OnReasoningDelta          func(string)           `json:"-"`
+	VideoCapability           *VideoCapabilityConfig `json:"-"`
 }
 
 type TextOptions struct {
-	Stream        *bool  `json:"stream"`
-	ThinkingLevel string `json:"thinkingLevel,omitempty"`
+	Stream          *bool  `json:"stream"`
+	ThinkingLevel   string `json:"thinkingLevel,omitempty"`
+	MaxOutputTokens int    `json:"maxOutputTokens,omitempty"`
+	StrictTools     bool   `json:"strictTools,omitempty"`
 }
 
 type AgentToolRequests struct {
@@ -41,20 +58,24 @@ type AgentToolRequests struct {
 	Gemini         map[string]interface{} `json:"gemini"`
 }
 
-// CanonicalAgentRequest 是协议无关的画布 Agent 会话合同（域类型；service 侧仍有同结构实现期间兼容）。
+// CanonicalAgentRequest 是协议无关的画布 Agent 会话合同。
 type CanonicalAgentRequest struct {
-	Messages     []map[string]interface{} `json:"messages"`
-	Tools        []map[string]interface{} `json:"tools"`
-	ToolChoice   interface{}              `json:"toolChoice"`
-	SystemPrompt string                   `json:"systemPrompt"`
+	Messages       []map[string]interface{} `json:"messages"`
+	Tools          []map[string]interface{} `json:"tools"`
+	ToolChoice     interface{}              `json:"toolChoice"`
+	SystemPrompt   string                   `json:"systemPrompt"`
+	PromptCacheKey string                   `json:"promptCacheKey,omitempty"`
+	PassReasoning  bool                     `json:"-"`
 }
 
 type TextMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role               string `json:"role"`
+	Content            string `json:"content"`
+	AgentContextSource string `json:"agentContextSource,omitempty"`
 }
 
 type Config struct {
+	mediaTransport        ReferenceMediaTransport   // resolved from administrator settings; never deserialized from task input
 	ChannelID             string                    `json:"channelId"`
 	ChannelModelKey       string                    `json:"channelModelKey,omitempty"`
 	PriceTierID           string                    `json:"priceTierId,omitempty"`
@@ -68,6 +89,8 @@ type Config struct {
 	Model                 string                    `json:"model"`
 	Size                  string                    `json:"size"`
 	Quality               string                    `json:"quality"`
+	ImageResolution       string                    `json:"imageResolution"`
+	ImageParameters       map[string]any            `json:"imageParameters,omitempty"`
 	TransparentBackground string                    `json:"transparentBackground"`
 	Count                 string                    `json:"count"`
 	VideoSeconds          string                    `json:"videoSeconds"`
@@ -79,6 +102,8 @@ type Config struct {
 	AudioFormat           string                    `json:"audioFormat"`
 	AudioSpeed            string                    `json:"audioSpeed"`
 	AudioInstructions     string                    `json:"audioInstructions"`
+	AudioLanguage         string                    `json:"audioLanguage"`
+	AudioDialect          string                    `json:"audioDialect"`
 	SystemPrompt          string                    `json:"systemPrompt"`
 	CapabilityConfig      *ModelCapabilityConfig    `json:"capabilityConfig"`
 	WorkflowID            string                    `json:"workflowId"`
@@ -90,6 +115,16 @@ type Config struct {
 	RunningHubUploadKey   string                    `json:"runningHubUploadApiKey"`
 }
 
+// MediaTransport 返回管理端解析得到的参考素材发送策略（不参与任务 JSON 反序列化）。
+func (c Config) MediaTransport() ReferenceMediaTransport {
+	return c.mediaTransport
+}
+
+// SetMediaTransport 写入解析后的参考素材发送策略。
+func (c *Config) SetMediaTransport(value ReferenceMediaTransport) {
+	c.mediaTransport = value
+}
+
 type Media struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -97,6 +132,8 @@ type Media struct {
 	DataURL    string `json:"dataUrl"`
 	URL        string `json:"url"`
 	StorageKey string `json:"storageKey"`
+	Role       string `json:"role,omitempty"`
+	SlotKey    string `json:"slotKey,omitempty"`
 	MimeType   string `json:"mimeType"`
 	Bytes      int64  `json:"bytes"`
 	Width      int    `json:"width"`
@@ -104,56 +141,56 @@ type Media struct {
 	DurationMs int64  `json:"durationMs"`
 }
 
-// WorkflowField 是云端工作流字段描述。完整工作流执行仍在 service。
-type WorkflowField struct {
-	ID                 string        `json:"id"`
-	NodeID             string        `json:"nodeId"`
-	ClassType          string        `json:"classType,omitempty"`
-	FieldName          string        `json:"fieldName"`
-	Value              interface{}   `json:"value,omitempty"`
-	FieldValue         interface{}   `json:"fieldValue,omitempty"`
-	FieldType          string        `json:"fieldType,omitempty"`
-	Label              string        `json:"label,omitempty"`
-	Role               string        `json:"role,omitempty"`
-	SafeToOverride     *bool         `json:"safeToOverride,omitempty"`
-	OptionsSource      string        `json:"optionsSource,omitempty"`
-	Options            []interface{} `json:"options,omitempty"`
-	Min                interface{}   `json:"min,omitempty"`
-	Max                interface{}   `json:"max,omitempty"`
-	Step               interface{}   `json:"step,omitempty"`
-	RandomEnabled      bool          `json:"randomEnabled,omitempty"`
-	BindPrompt         bool          `json:"bindPrompt,omitempty"`
-	Enabled            *bool         `json:"enabled,omitempty"`
-	Source             string        `json:"source,omitempty"`
-	SourceIndex        int           `json:"sourceIndex,omitempty"`
-	ImageOrder         int           `json:"imageOrder,omitempty"`
-	SourceFromUpstream bool          `json:"sourceFromUpstream,omitempty"`
-	Required           bool          `json:"required,omitempty"`
-	SourceAutomatic    *bool         `json:"sourceAutomatic,omitempty"`
-	sourceConfigured   bool
-}
-
-// SourceConfigured 暴露反序列化期间的来源配置标记，供 service 工作流逻辑使用。
-func (f WorkflowField) SourceConfigured() bool { return f.sourceConfigured }
-
-// SetSourceConfigured 供 service 在归一化路径写入来源配置标记。
-func (f *WorkflowField) SetSourceConfigured(v bool) { f.sourceConfigured = v }
-
 type MediaHydrationPolicy struct {
-	RequireURL bool
-	PreferURL  bool
+	ForceBase64       bool
+	ExplicitTransport string
+	RequireURL        bool
+	PreferURL         bool
+	ImageOnly         bool
+	MaxBytes          int64
 }
 
 // ModelCapabilityConfig 是模型能力声明，不包含供应商字段名。
 type ModelCapabilityConfig struct {
-	Version int                    `json:"version"`
-	Text    *TextCapabilityConfig  `json:"text,omitempty"`
-	Image   *ImageCapabilityConfig `json:"image,omitempty"`
-	Video   *VideoCapabilityConfig `json:"video,omitempty"`
+	MediaTransport *ReferenceMediaTransport `json:"mediaTransport,omitempty"`
+	Version        int                      `json:"version"`
+	Text           *TextCapabilityConfig    `json:"text,omitempty"`
+	Image          *ImageCapabilityConfig   `json:"image,omitempty"`
+	Video          *VideoCapabilityConfig   `json:"video,omitempty"`
 }
 
 type TextCapabilityConfig struct {
-	References TextReferenceConfig `json:"references"`
+	ToolCallingSupported *bool               `json:"toolCallingSupported,omitempty"`
+	VisionSupported      *bool               `json:"visionSupported,omitempty"`
+	VisionMaxBatchImages int                 `json:"visionMaxBatchImages,omitempty"`
+	VisionMaxBatchCost   int                 `json:"visionMaxBatchCost,omitempty"`
+	StrictTools          *bool               `json:"strictTools,omitempty"`
+	Streaming            *bool               `json:"streaming,omitempty"`
+	ContextWindowTokens  int                 `json:"contextWindowTokens"`
+	MaxOutputTokens      int                 `json:"maxOutputTokens"`
+	References           TextReferenceConfig `json:"references"`
+	Thinking             *TextThinkingConfig `json:"thinking,omitempty"`
+}
+
+type TextThinkingConfig struct {
+	Preset    string                  `json:"preset,omitempty"`
+	Mode      string                  `json:"mode"`
+	Levels    []string                `json:"levels,omitempty"`
+	Default   string                  `json:"default,omitempty"`
+	Switch    ThinkingSwitchConfig    `json:"switch"`
+	Intensity ThinkingIntensityConfig `json:"intensity"`
+}
+
+type ThinkingSwitchConfig struct {
+	Kind    string `json:"kind"`
+	OnValue string `json:"onValue,omitempty"`
+}
+
+type ThinkingIntensityConfig struct {
+	Kind    string            `json:"kind"`
+	Field   string            `json:"field,omitempty"`
+	Values  map[string]string `json:"values,omitempty"`
+	Budgets map[string]int    `json:"budgets,omitempty"`
 }
 
 type TextReferenceConfig struct {
@@ -165,13 +202,16 @@ type TextReferenceConfig struct {
 }
 
 type ImageCapabilityConfig struct {
-	References            ImageReferenceConfig `json:"references"`
-	Size                  ImageSizeConfig      `json:"size"`
-	Quality               ImageQualityConfig   `json:"quality"`
-	TransparentBackground VideoBooleanConfig   `json:"transparentBackground"`
-	ResponseFormat        ParameterSupport     `json:"responseFormat"`
-	OutputFormat          ParameterSupport     `json:"outputFormat"`
-	MaxOutputs            int                  `json:"maxOutputs"`
+	Parameters            []protocol.ImageParameter `json:"parameters"`
+	References            ImageReferenceConfig      `json:"references"`
+	Size                  ImageSizeConfig           `json:"size"`
+	Resolution            ImageResolutionConfig     `json:"resolution"`
+	Quality               ImageQualityConfig        `json:"quality"`
+	ResolutionUsesQuality bool                      `json:"resolutionUsesQuality,omitempty"`
+	TransparentBackground VideoBooleanConfig        `json:"transparentBackground"`
+	ResponseFormat        ParameterSupport          `json:"responseFormat"`
+	OutputFormat          ParameterSupport          `json:"outputFormat"`
+	MaxOutputs            int                       `json:"maxOutputs"`
 }
 
 type ImageReferenceConfig struct {
@@ -187,6 +227,7 @@ type ImageSizeConfig struct {
 	Default     string            `json:"default"`
 	AllowCustom bool              `json:"allowCustom"`
 	Presets     []ImageSizePreset `json:"presets,omitempty"`
+	DefaultTier string            `json:"defaultTier,omitempty"`
 }
 
 type ImageSizePreset struct {
@@ -203,22 +244,53 @@ type ImageQualityConfig struct {
 	Default   string   `json:"default"`
 }
 
+type ImageResolutionConfig struct {
+	Supported bool     `json:"supported"`
+	Values    []string `json:"values"`
+	Default   string   `json:"default"`
+}
+
 type ParameterSupport struct {
-	Supported bool `json:"supported"`
+	Supported bool   `json:"supported"`
+	Default   string `json:"default,omitempty"`
 }
 
 type VideoCapabilityConfig struct {
-	References        VideoReferenceConfig `json:"references"`
-	Duration          VideoDurationConfig  `json:"duration"`
-	DurationSupported *bool                `json:"durationSupported,omitempty"`
-	Ratios            []string             `json:"ratios"`
-	DefaultRatio      string               `json:"defaultRatio"`
-	Resolutions       []string             `json:"resolutions"`
-	DefaultResolution string               `json:"defaultResolution"`
-	GenerateAudio     VideoBooleanConfig   `json:"generateAudio"`
-	Watermark         VideoBooleanConfig   `json:"watermark"`
-	Operations        []string             `json:"operations"`
-	DefaultOperation  string               `json:"defaultOperation"`
+	References        VideoReferenceConfig   `json:"references"`
+	Duration          VideoDurationConfig    `json:"duration"`
+	DurationSupported *bool                  `json:"durationSupported,omitempty"`
+	Ratios            []string               `json:"ratios"`
+	DefaultRatio      string                 `json:"defaultRatio"`
+	Resolutions       []string               `json:"resolutions"`
+	DefaultResolution string                 `json:"defaultResolution"`
+	FixedScreenSpec   *VideoScreenSpecConfig `json:"fixedScreenSpec,omitempty"`
+	GenerateAudio     VideoBooleanConfig     `json:"generateAudio"`
+	Watermark         VideoBooleanConfig     `json:"watermark"`
+	Operations        []string               `json:"operations"`
+	DefaultOperation  string                 `json:"defaultOperation"`
+	Processing        *VideoProcessingConfig `json:"processing,omitempty"`
+}
+
+const (
+	VideoProcessingFPSKeepSource           = "keep_source"
+	VideoProcessingFPSUserSelect           = "user_select"
+	DefaultVideoProcessingMaxSourceSeconds = 180
+	VideoProcessingOperationEnhance        = "enhance"
+	VolcengineMediaKitEnhanceVideoProtocol = "volcengine-mediakit-enhance-video"
+	DefaultVideoPromptMaxChars             = 8000
+)
+
+type VideoProcessingConfig struct {
+	FPSPolicy        string `json:"fpsPolicy"`
+	FPSOptions       []int  `json:"fpsOptions,omitempty"`
+	MaxSourceSeconds int    `json:"maxSourceSeconds,omitempty"`
+}
+
+type VideoScreenSpecConfig struct {
+	Ratios            []string `json:"ratios"`
+	DefaultRatio      string   `json:"defaultRatio"`
+	Resolutions       []string `json:"resolutions"`
+	DefaultResolution string   `json:"defaultResolution"`
 }
 
 type VideoReferenceConfig struct {
@@ -248,7 +320,7 @@ type VideoBooleanConfig struct {
 	Default   bool `json:"default"`
 }
 
-type imageResponse struct {
+type ImageResponse struct {
 	Data  []map[string]interface{} `json:"data"`
 	Error *UpstreamError           `json:"error"`
 	Code  *int                     `json:"code"`
@@ -259,54 +331,223 @@ type UpstreamError struct {
 	Message string `json:"message"`
 }
 
-// PayloadError 在进程内保留上游原始原因；对调用方只暴露归类后的稳定文案。
-type PayloadError struct {
-	raw     string
-	message string
+// IsPublicMediaURL 判断是否为可直接访问的 http/https 公网地址。
+func IsPublicMediaURL(value string) bool {
+	lower := strings.ToLower(value)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
-func (e PayloadError) Error() string { return e.message }
-func (e PayloadError) Raw() string   { return e.raw }
-
-// HTTPError 是上游 HTTP 失败的结构化错误。
-type HTTPError struct {
-	StatusCode int
-	Status     string
-	Body       string
-	RetryAfter time.Duration
-}
-
-func (e HTTPError) Error() string {
-	switch e.StatusCode {
-	case 524:
-		return "上游网关超时（524）：模型请求可能仍在服务端执行并产生费用，请勿立即重试，请先到供应商后台核对任务或账单"
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
-		return "模型服务拒绝了请求，请检查模型和参数"
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return "模型服务鉴权失败，请检查 API Key 和模型权限"
-	case http.StatusPaymentRequired:
-		return "模型服务余额不足（HTTP 402），请到渠道供应商充值或更换渠道后重试"
-	case http.StatusNotFound:
-		return "模型或模型接口不存在，请检查渠道配置"
-	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
-		return "模型服务响应超时，请稍后重试"
-	case http.StatusTooManyRequests:
-		return "模型服务请求过于频繁或额度不足，请稍后重试"
+// IsArkPlanVideoConfig 判断是否为火山方舟 Agent Plan 视频配置。
+func IsArkPlanVideoConfig(config Config) bool {
+	if !strings.Contains(strings.ToLower(config.BaseURL), "/api/plan/v3") {
+		return false
 	}
-	if e.StatusCode >= http.StatusInternalServerError {
-		return fmt.Sprintf("模型服务暂时不可用（HTTP %d）", e.StatusCode)
+	iface := strings.TrimSpace(config.InterfaceType)
+	return iface != string(model.ChannelInterfaceVolcengineArkImage) && iface != string(model.ChannelInterfaceVolcengineArkAgentPlanImage)
+}
+
+// IsSeedanceVideoConfig 判断是否为 Seedance 视频配置。
+func IsSeedanceVideoConfig(config Config) bool {
+	modelName := strings.ToLower(config.Model)
+	return strings.Contains(modelName, "seedance") || strings.Contains(modelName, "doubao-seedance") || IsArkPlanVideoConfig(config)
+}
+
+// IsGrokVideoConfig 判断是否为 Grok 视频配置。
+func IsGrokVideoConfig(config Config) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(config.Model)), "grok")
+}
+
+// ImageParameterSupported 检查图片模型是否支持 response_format 或 output_format。
+func ImageParameterSupported(profile *ImageCapabilityConfig, parameter string) bool {
+	if profile == nil {
+		return true
 	}
-	return fmt.Sprintf("模型服务请求失败（HTTP %d）", e.StatusCode)
+	if parameter == "response_format" {
+		return profile.ResponseFormat.Supported
+	}
+	return profile.OutputFormat.Supported
 }
 
-// StatePendingError 表示上游任务状态尚未同步，应继续查询原任务。
-type StatePendingError struct {
-	TaskID string
-	Cause  error
+// ConfiguredImageResponseFormat 返回图片模型显式声明的 response_format。
+func ConfiguredImageResponseFormat(profile *ImageCapabilityConfig) string {
+	if !ImageParameterSupported(profile, "response_format") || profile == nil {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(profile.ResponseFormat.Default)) {
+	case "b64_json", "url":
+		return strings.ToLower(strings.TrimSpace(profile.ResponseFormat.Default))
+	default:
+		return ""
+	}
 }
 
-func (e StatePendingError) Error() string {
-	return fmt.Sprintf("上游任务状态尚未同步，将继续查询原任务（任务 %s）", e.TaskID)
+// GrokImageResponseFormat 返回 Grok 图片模型的 response_format。
+func GrokImageResponseFormat(profile *ImageCapabilityConfig) string {
+	if profile == nil {
+		return "b64_json"
+	}
+	if !profile.ResponseFormat.Supported {
+		return "url"
+	}
+	return ConfiguredImageResponseFormat(profile)
 }
 
-func (e StatePendingError) Unwrap() error { return e.Cause }
+// NormalizePixelSize 把常用比例预设转换为像素尺寸。
+func NormalizePixelSize(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" || value == "auto" {
+		return ""
+	}
+	switch value {
+	case "1:1":
+		return "1024x1024"
+	case "3:2":
+		return "1536x1024"
+	case "2:3":
+		return "1024x1536"
+	case "4:3":
+		return "1360x1024"
+	case "3:4":
+		return "1024x1360"
+	case "16:9":
+		return "1824x1024"
+	case "9:16":
+		return "1024x1824"
+	case "21:9":
+		return "2352x1008"
+	}
+	if strings.Contains(value, "x") {
+		return value
+	}
+	return ""
+}
+
+// NormalizeVideoResolution 把视频清晰度归一化为带 p 后缀的格式。
+func NormalizeVideoResolution(value string) string {
+	value = strings.TrimSpace(value)
+	switch {
+	case value == "", value == "auto", value == "medium", value == "high":
+		return "720p"
+	case value == "low":
+		return "480p"
+	case strings.EqualFold(value, "4k"):
+		return "2160p"
+	case strings.EqualFold(value, "2k"):
+		return "1440p"
+	case strings.HasSuffix(value, "p"):
+		return value
+	default:
+		return value + "p"
+	}
+}
+
+// VideoResolutionNameRequest 将请求的视频清晰度与模型能力中的枚举项匹配。
+func VideoResolutionNameRequest(profile *VideoCapabilityConfig, value string) string {
+	requested := strings.ToLower(strings.TrimSpace(value))
+	if requested == "" || requested == "auto" || requested == "default" || requested == "medium" || requested == "high" {
+		return ""
+	}
+	if profile == nil || len(profile.Resolutions) == 0 {
+		return ""
+	}
+	candidates := []string{requested, strings.ToLower(NormalizeVideoResolution(requested))}
+	if requested == "4k" {
+		candidates = append(candidates, "2160p")
+	}
+	if requested == "2160" || requested == "2160p" {
+		candidates = append(candidates, "4k")
+	}
+	for _, supported := range profile.Resolutions {
+		for _, candidate := range candidates {
+			if strings.EqualFold(strings.TrimSpace(supported), candidate) {
+				return strings.TrimSpace(supported)
+			}
+		}
+	}
+	return ""
+}
+
+// ParseBool 解析字符串布尔值。
+func ParseBool(value string, fallback bool) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "true":
+		return true
+	case "false":
+		return false
+	default:
+		return fallback
+	}
+}
+
+// StringField 读取异构 JSON map 中的可选字符串字段。
+func StringField(payload map[string]interface{}, key string) string {
+	if payload == nil {
+		return ""
+	}
+	raw, exists := payload[key]
+	if !exists || raw == nil {
+		return ""
+	}
+	if text, ok := raw.(string); ok {
+		return text
+	}
+	return ""
+}
+
+// MetadataString 读取 metadata map 中的可选字符串值并去首尾空格。
+func MetadataString(metadata map[string]interface{}, key string) string {
+	return strings.TrimSpace(StringField(metadata, key))
+}
+
+// DataURL 编码二进制载荷为 data URL。
+func DataURL(mimeType string, data []byte) string {
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	return "data:" + strings.Split(mimeType, ";")[0] + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// DecodeDataURL 解码 base64 data URL。
+func DecodeDataURL(value string) (string, []byte, error) {
+	header, encoded, ok := strings.Cut(value, ",")
+	if !ok || !strings.HasPrefix(header, "data:") || !strings.HasSuffix(strings.ToLower(header), ";base64") {
+		return "", nil, errors.New("data URL 格式无效")
+	}
+	mimeType := strings.TrimSuffix(strings.TrimPrefix(header, "data:"), ";base64")
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	return mimeType, data, err
+}
+
+// NormalizedMediaMimeType 归一化媒体 MIME 类型。
+func NormalizedMediaMimeType(declared string, data []byte) string {
+	declared = strings.TrimSpace(strings.Split(declared, ";")[0])
+	if declared != "" && declared != "application/octet-stream" {
+		return declared
+	}
+	detected := strings.TrimSpace(strings.Split(http.DetectContentType(data), ";")[0])
+	return kernel.DefaultString(detected, "application/octet-stream")
+}
+
+// ChannelModelKey 返回归一化的渠道模型标识。
+func ChannelModelKey(config Config) string {
+	return strings.TrimPrefix(strings.TrimSpace(kernel.FirstNonEmpty(config.ChannelModelKey, config.Model)), "models/")
+}
+
+// FirstJSONString 从候选键读取首个非空字符串；优先跳过前序错类型字段以兼容平台异构响应。
+func FirstJSONString(payload map[string]any, keys ...string) (string, error) {
+	return platform.FirstJSONString(payload, keys...)
+}
+
+// ChannelAPIFormatForProtocol 根据模型协议推断请求鉴权/封装格式。
+func ChannelAPIFormatForProtocol(channelDefault string, iface model.ChannelInterfaceType) string {
+	switch iface {
+	case model.ChannelInterfaceGeminiVeo, model.ChannelInterfaceGeminiImage:
+		return "gemini"
+	case model.ChannelInterfaceClaudeAPI:
+		return "claude"
+	case "":
+		return strings.TrimSpace(channelDefault)
+	default:
+		return "openai"
+	}
+}

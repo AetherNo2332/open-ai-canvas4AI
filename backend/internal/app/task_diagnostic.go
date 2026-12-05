@@ -82,14 +82,10 @@ func taskExecutionDiagnostic(task *model.Task) *model.TaskExecutionDiagnostic {
 // 不算：前者可能在排队或已部分处理，后者网关超时时上游可能仍在执行并计费。
 func providerRejectedSubmission(err error) bool {
 	status := 0
-	var upstream providerHTTPError
-	var protocol generation.HTTPError
-	switch {
-	case errors.As(err, &upstream):
+	var upstream generation.HTTPError
+	if errors.As(err, &upstream) {
 		status = upstream.StatusCode
-	case errors.As(err, &protocol):
-		status = protocol.StatusCode
-	default:
+	} else {
 		return false
 	}
 	switch status {

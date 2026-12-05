@@ -43,7 +43,7 @@ func workflowFieldsForMode(fields []WorkflowField, mode string) []WorkflowField 
 			field.Source = canonical
 		}
 		inferred := workflowDynamicSourceForMode(field.FieldName, field.FieldType, mode)
-		if strings.TrimSpace(field.Source) == "" && !field.sourceConfigured && !field.BindPrompt {
+		if strings.TrimSpace(field.Source) == "" && !field.SourceConfigured() && !field.BindPrompt {
 			field.Source = inferred
 			if inferred != "" {
 				field.SourceAutomatic = ptr(true)

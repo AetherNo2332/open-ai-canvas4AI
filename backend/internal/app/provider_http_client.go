@@ -16,10 +16,10 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
+	"yingce/backend/internal/generation"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
 )
@@ -225,11 +225,11 @@ func doJSON(req *http.Request, target interface{}) error {
 	}
 	if payload, ok := target.(*map[string]interface{}); ok {
 		if _, rawMessage, failed := providerPayloadBusinessFailure(*payload); failed {
-			return providerPayloadError{raw: rawMessage, message: providerPayloadErrorMessage(rawMessage)}
+			return generation.NewPayloadError(rawMessage, providerPayloadErrorMessage(rawMessage))
 		}
 		if errValue, ok := (*payload)["error"].(map[string]interface{}); ok && stringField(errValue, "message") != "" {
 			rawMessage := stringField(errValue, "message")
-			return providerPayloadError{raw: rawMessage, message: providerPayloadErrorMessage(rawMessage)}
+			return generation.NewPayloadError(rawMessage, providerPayloadErrorMessage(rawMessage))
 		}
 	}
 	return nil
@@ -369,28 +369,18 @@ func doBinaryWithConsumer(req *http.Request, onChunk func(string, []byte)) ([]by
 
 func providerRequestKindFromContext(ctx context.Context) string {
 	metadata, _ := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
-	return strings.TrimSpace(metadata.RequestKind)
+	if strings.TrimSpace(metadata.RequestKind) != "" {
+		return strings.TrimSpace(metadata.RequestKind)
+	}
+	return generation.RequestKindFromContext(ctx)
 }
 
 func providerConnectionError(err error) error {
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return fmt.Errorf("模型服务连接提前关闭，未收到完整结果；请先核对中转站任务和扣费记录，再决定是否重试：%w", err)
-	}
-	return err
+	return generation.ConnectionError(err)
 }
 
 func parseRetryAfter(value string, now time.Time) time.Duration {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0
-	}
-	if seconds, err := strconv.Atoi(value); err == nil && seconds > 0 {
-		return time.Duration(seconds) * time.Second
-	}
-	if at, err := http.ParseTime(value); err == nil && at.After(now) {
-		return at.Sub(now)
-	}
-	return 0
+	return generation.ParseRetryAfter(value, now)
 }
 
 func providerPollingDeadline(ctx context.Context) time.Time {
@@ -416,9 +406,9 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		errorCode = businessCode
 		errorText = businessMessage
 	}
-	requestKind := providerRequestKind(req.Method, req.URL.Path)
-	if metadata.RequestKind != "" {
-		requestKind = metadata.RequestKind
+	requestKind := providerRequestKindFromContext(req.Context())
+	if requestKind == "" {
+		requestKind = providerRequestKind(req.Method, req.URL.Path)
 	}
 	if status == model.ApiCallStatusSucceeded && (requestKind == "create" || requestKind == "poll") && (metadata.Capability == "image" || metadata.Capability == "video") {
 		metadata.Service.syncProviderTaskProgress(metadata.TaskID, responseBody)

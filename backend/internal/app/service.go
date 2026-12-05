@@ -16,6 +16,7 @@ import (
 	"yingce/backend/internal/canvas"
 	"yingce/backend/internal/canvas/commands"
 	"yingce/backend/internal/canvas/tasks"
+	"yingce/backend/internal/generation"
 	"yingce/backend/internal/inspirations"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/model"
@@ -85,6 +86,7 @@ type Service struct {
 	skills                   *skills.Service
 	tools                    *tools.Service
 	prompts                  *prompts.Service
+	generation               *generation.Engine
 	auth                     *auth.Service
 	sms                      *sms.Service
 	canvas                   *canvas.Service
@@ -209,6 +211,7 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 	service.skills = skills.New(service.repo, service.dataDir, service.runWorkerLoop)
 	service.tools = tools.New(service.repo)
 	service.prompts = prompts.New(service.repo, promptAdminGate{svc: service})
+	service.generation = newGenerationEngine(service)
 	service.auth = auth.New(service.repo, authHost{svc: service}, nil)
 	service.sms = service.newSMSDomain()
 	service.auth.SetSMSDelivery(service.sms)

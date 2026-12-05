@@ -3,6 +3,14 @@ title: 待测试
 description: 当前项目已实现功能的手工验证清单与未确认边界
 ---
 
+## `generation` 域引擎落地与组合根接入
+
+- 已实现：
+  - `backend/internal/generation` 补齐真实生成域执行能力：`Engine.Execute`、`Engine.RunMode`、`Engine.ValidatePreFlight`、`Engine.RunDeclarative` / `RunProtocolAdapterTaskWithPolicy`、`Engine.QueryProtocolVideoTask`、`Engine.SupportsCancellation` / `CancelProviderTask` / `QueryProviderCancellation`、`Engine.SyncProgress`、`ApplyProtocolAuth` 与 `WorkflowField.UnmarshalJSON`；`Input`、`Config`、`Media`、`ModelCapabilityConfig`、`WorkflowField`、`HTTPError`、`PayloadError`、`StatePendingError` 统一由 `generation` 拥有，`app` 侧保留类型别名与薄转发。
+  - `app.Service` 在组合根构建并持有 `*generation.Engine`（`generationHost` 注入 `Media`、`Progress`、`Billing`、`Channel`、`Persist`、`Transport`、`Lifecycle`、`Host` 与动态 `RegistryFn`），`processCanvasGenerationTask` 直接委托 `Engine.Execute`；清减 5 条 `internal/architecture/baseline.json` 复杂度/行数存量债务并将 `provider_http_client.go` 行数上限下调至 689。
+- 自动验证：VM3 上 `gofmt -l`、`go vet ./...`、`./internal/architecture`、`./internal/generation/...`、`./internal/taskruntime/...` 与 `internal/app` 中 `generation`/`provider`/`protocol`/`cancellation`/`recovery`/`workflow` 定向回归全绿（先前的全包跑测受限于 VM3 缺失 `ffprobe` 探测输出及 600s 包超时）。
+- [ ] 在测试/预发环境对真实声明式模型与取消对账（Gemini Veo / 方舟 / 分离式插件）做一次端到端联调验收。
+
 ## 画布结构化字段真相源与统一写核切换（S1-1 ~ S1-4 · Schema 115–116）
 
 - 已实现：

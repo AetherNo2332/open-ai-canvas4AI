@@ -9,6 +9,8 @@ package app
 import (
 	"fmt"
 	"strings"
+
+	"yingce/backend/internal/generation"
 	protocolcontract "yingce/backend/internal/protocol"
 )
 
@@ -48,30 +50,12 @@ const (
 
 var thinkingLevelOrder = []string{ThinkingLevelOff, ThinkingLevelMinimal, ThinkingLevelLow, ThinkingLevelMedium, ThinkingLevelHigh, ThinkingLevelMax}
 
-// TextThinkingConfig 是文本模型的思考能力声明。Preset 只给后台回显，运行时只读展开后的字段，
-// 以后调整预设不会悄悄改变已上线模型的请求。
-type TextThinkingConfig struct {
-	Preset    string                  `json:"preset,omitempty"`
-	Mode      string                  `json:"mode"`
-	Levels    []string                `json:"levels,omitempty"`
-	Default   string                  `json:"default,omitempty"`
-	Switch    ThinkingSwitchConfig    `json:"switch"`
-	Intensity ThinkingIntensityConfig `json:"intensity"`
-}
-
-type ThinkingSwitchConfig struct {
-	Kind string `json:"kind"`
-	// OnValue 只用于 thinking-type：开启时写入的 type，默认 enabled，可配 auto/adaptive。
-	OnValue string `json:"onValue,omitempty"`
-}
-
-type ThinkingIntensityConfig struct {
-	Kind string `json:"kind"`
-	// Field 为空时按协议取默认写入位置，见 thinkingEffortFields / thinkingBudgetFields。
-	Field   string            `json:"field,omitempty"`
-	Values  map[string]string `json:"values,omitempty"`
-	Budgets map[string]int    `json:"budgets,omitempty"`
-}
+// TextThinkingConfig 与内部子结构归属 internal/generation。
+type (
+	TextThinkingConfig      = generation.TextThinkingConfig
+	ThinkingSwitchConfig    = generation.ThinkingSwitchConfig
+	ThinkingIntensityConfig = generation.ThinkingIntensityConfig
+)
 
 // 各协议允许写入的强度字段；第一个是默认值。
 var thinkingEffortFields = map[string][]string{

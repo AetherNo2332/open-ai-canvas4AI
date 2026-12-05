@@ -6,182 +6,39 @@ import (
 	"fmt"
 	"strings"
 
+	"yingce/backend/internal/generation"
 	"yingce/backend/internal/model"
 	protocolcontract "yingce/backend/internal/protocol"
 )
 
-// ModelCapabilityConfig 是模型能力声明，不包含供应商字段名；协议适配器负责把统一参数映射到上游请求。
-type ModelCapabilityConfig struct {
-	MediaTransport *ReferenceMediaTransport `json:"mediaTransport,omitempty"`
-	Version        int                      `json:"version"`
-	Text           *TextCapabilityConfig    `json:"text,omitempty"`
-	Image          *ImageCapabilityConfig   `json:"image,omitempty"`
-	Video          *VideoCapabilityConfig   `json:"video,omitempty"`
-}
-
-type TextCapabilityConfig struct {
-	ToolCallingSupported *bool `json:"toolCallingSupported,omitempty"`
-	// VisionSupported declares whether Agent image inspection is supported.
-	VisionSupported *bool `json:"visionSupported,omitempty"`
-	// VisionMaxBatchImages and VisionMaxBatchCost are optional Agent safeguards.
-	// Zero means unknown; runtime probing chooses a conservative default.
-	VisionMaxBatchImages int `json:"visionMaxBatchImages,omitempty"`
-	VisionMaxBatchCost   int `json:"visionMaxBatchCost,omitempty"`
-	// StrictTools 声明该模型/线路支持 strict function calling（上游按 schema 约束采样）。
-	// nil / false 表示不声明：默认不发 strict 字段，由服务端本地 schema 预检兜底。
-	StrictTools *bool `json:"strictTools,omitempty"`
-	// Streaming controls whether this model accepts upstream SSE text responses.
-	// A nil value is treated as true for backwards compatibility with older configs.
-	Streaming *bool `json:"streaming,omitempty"`
-	// ContextWindowTokens is the provider's total input plus output context window.
-	// It is a model contract, not an application transport ceiling.
-	ContextWindowTokens int `json:"contextWindowTokens"`
-	// MaxOutputTokens is the provider's maximum completion/reasoning budget.
-	MaxOutputTokens int                 `json:"maxOutputTokens"`
-	References      TextReferenceConfig `json:"references"`
-	// Thinking 声明模型支持的思考档位和上游写法；为空时按协议沿用开关语义，见 text_thinking.go。
-	Thinking *TextThinkingConfig `json:"thinking,omitempty"`
-}
-
-type TextReferenceConfig struct {
-	PromptMaxChars int   `json:"promptMaxChars"`
-	MaxImages      int   `json:"maxImages"`
-	MaxImageBytes  int64 `json:"maxImageBytes"`
-	MaxVideos      int   `json:"maxVideos"`
-	MaxVideoBytes  int64 `json:"maxVideoBytes"`
-}
-
-type ImageCapabilityConfig struct {
-	Parameters []protocolcontract.ImageParameter `json:"parameters"`
-	References ImageReferenceConfig              `json:"references"`
-	Size       ImageSizeConfig                   `json:"size"`
-	Resolution ImageResolutionConfig             `json:"resolution"`
-	Quality    ImageQualityConfig                `json:"quality"`
-	// ResolutionUsesQuality is reserved for protocols whose documented quality
-	// values are actually resolution tiers (for example Gemini imageSize).
-	ResolutionUsesQuality bool               `json:"resolutionUsesQuality,omitempty"`
-	TransparentBackground VideoBooleanConfig `json:"transparentBackground"`
-	ResponseFormat        ParameterSupport   `json:"responseFormat"`
-	OutputFormat          ParameterSupport   `json:"outputFormat"`
-	MaxOutputs            int                `json:"maxOutputs"`
-}
-
-type ImageReferenceConfig struct {
-	PromptMaxChars int   `json:"promptMaxChars"`
-	MaxImages      int   `json:"maxImages"`
-	MaxImageBytes  int64 `json:"maxImageBytes"`
-	MaskSupported  bool  `json:"maskSupported"`
-}
-
-type ImageSizeConfig struct {
-	Parameter   string            `json:"parameter"`
-	Values      []string          `json:"values"`
-	Default     string            `json:"default"`
-	AllowCustom bool              `json:"allowCustom"`
-	Presets     []ImageSizePreset `json:"presets,omitempty"`
-	DefaultTier string            `json:"defaultTier,omitempty"`
-}
-
-type ImageSizePreset struct {
-	Tier   string `json:"tier"`
-	Ratio  string `json:"ratio"`
-	Size   string `json:"size"`
-	Width  int    `json:"width"`
-	Height int    `json:"height"`
-}
-
-type ImageQualityConfig struct {
-	Supported bool     `json:"supported"`
-	Values    []string `json:"values"`
-	Default   string   `json:"default"`
-}
-
-type ImageResolutionConfig struct {
-	Supported bool     `json:"supported"`
-	Values    []string `json:"values"`
-	Default   string   `json:"default"`
-}
-
-type ParameterSupport struct {
-	Supported bool   `json:"supported"`
-	Default   string `json:"default,omitempty"`
-}
-
-type VideoCapabilityConfig struct {
-	References        VideoReferenceConfig   `json:"references"`
-	Duration          VideoDurationConfig    `json:"duration"`
-	DurationSupported *bool                  `json:"durationSupported,omitempty"`
-	Ratios            []string               `json:"ratios"`
-	DefaultRatio      string                 `json:"defaultRatio"`
-	Resolutions       []string               `json:"resolutions"`
-	DefaultResolution string                 `json:"defaultResolution"`
-	FixedScreenSpec   *VideoScreenSpecConfig `json:"fixedScreenSpec,omitempty"`
-	GenerateAudio     VideoBooleanConfig     `json:"generateAudio"`
-	Watermark         VideoBooleanConfig     `json:"watermark"`
-	Operations        []string               `json:"operations"`
-	DefaultOperation  string                 `json:"defaultOperation"`
-	// Processing 只用于 kind=processing 的视频处理 provider（如画质增强），
-	// 生成类模型保持 nil。
-	Processing *VideoProcessingConfig `json:"processing,omitempty"`
-}
-
-const (
-	VideoProcessingFPSKeepSource = "keep_source"
-	VideoProcessingFPSUserSelect = "user_select"
-	// 轮询上限固定 1 小时，按大模型画质增强 RTF≈20 估算，源视频默认不超过 180 秒。
-	DefaultVideoProcessingMaxSourceSeconds = 180
-	// VideoProcessingOperationEnhance 是画质增强任务的 operation，前后端与价格档共用。
-	VideoProcessingOperationEnhance = "enhance"
-	// VolcengineMediaKitEnhanceVideoProtocol 是官方插件 volcengine-mediakit 的画质增强 provider。
-	VolcengineMediaKitEnhanceVideoProtocol = "volcengine-mediakit-enhance-video"
+// 模型能力契约结构体归属 internal/generation；此处保留类型别名兼容管理校验与现有调用点。
+type (
+	ModelCapabilityConfig = generation.ModelCapabilityConfig
+	TextCapabilityConfig  = generation.TextCapabilityConfig
+	TextReferenceConfig   = generation.TextReferenceConfig
+	ImageCapabilityConfig = generation.ImageCapabilityConfig
+	ImageReferenceConfig  = generation.ImageReferenceConfig
+	ImageSizeConfig       = generation.ImageSizeConfig
+	ImageSizePreset       = generation.ImageSizePreset
+	ImageQualityConfig    = generation.ImageQualityConfig
+	ImageResolutionConfig = generation.ImageResolutionConfig
+	ParameterSupport      = generation.ParameterSupport
+	VideoCapabilityConfig = generation.VideoCapabilityConfig
+	VideoProcessingConfig = generation.VideoProcessingConfig
+	VideoScreenSpecConfig = generation.VideoScreenSpecConfig
+	VideoReferenceConfig  = generation.VideoReferenceConfig
+	VideoDurationConfig   = generation.VideoDurationConfig
+	VideoBooleanConfig    = generation.VideoBooleanConfig
 )
 
-// VideoProcessingConfig 是视频处理工具的后台配置：帧率策略决定用户是否选择帧率，
-// 价格档通过 vquality + fpsBand 选择，按秒计费时按源时长预扣、按实际输出时长结算。
-type VideoProcessingConfig struct {
-	FPSPolicy        string `json:"fpsPolicy"`
-	FPSOptions       []int  `json:"fpsOptions,omitempty"`
-	MaxSourceSeconds int    `json:"maxSourceSeconds,omitempty"`
-}
-
-type VideoScreenSpecConfig struct {
-	Ratios            []string `json:"ratios"`
-	DefaultRatio      string   `json:"defaultRatio"`
-	Resolutions       []string `json:"resolutions"`
-	DefaultResolution string   `json:"defaultResolution"`
-}
-
-type VideoReferenceConfig struct {
-	PromptMaxChars   int   `json:"promptMaxChars"`
-	MinImages        int   `json:"minImages"`
-	MaxImages        int   `json:"maxImages"`
-	MaxImageBytes    int64 `json:"maxImageBytes"`
-	MaxVideos        int   `json:"maxVideos"`
-	MaxVideoBytes    int64 `json:"maxVideoBytes"`
-	MaxVideoDuration int   `json:"maxVideoDurationSeconds"`
-	MaxAudios        int   `json:"maxAudios"`
-	MaxAudioBytes    int64 `json:"maxAudioBytes"`
-	MaxAudioDuration int   `json:"maxAudioDurationSeconds"`
-}
-
-// DefaultVideoPromptMaxChars 是普通视频模型提示词字符数的默认上限。
-// 视频提示词由输入框文本、连线内容和技能上下文合成，远长于用户手输内容；
-// 默认值过小会把画布工作流正常可用的提示词拦在本地。管理员仍可按模型覆盖。
-const DefaultVideoPromptMaxChars = 8000
-
-type VideoDurationConfig struct {
-	Selection string `json:"selection"`
-	Min       int    `json:"min,omitempty"`
-	Max       int    `json:"max,omitempty"`
-	Step      int    `json:"step,omitempty"`
-	Values    []int  `json:"values,omitempty"`
-	Default   int    `json:"default"`
-}
-
-type VideoBooleanConfig struct {
-	Supported bool `json:"supported"`
-	Default   bool `json:"default"`
-}
+const (
+	VideoProcessingFPSKeepSource           = generation.VideoProcessingFPSKeepSource
+	VideoProcessingFPSUserSelect           = generation.VideoProcessingFPSUserSelect
+	DefaultVideoProcessingMaxSourceSeconds = generation.DefaultVideoProcessingMaxSourceSeconds
+	VideoProcessingOperationEnhance        = generation.VideoProcessingOperationEnhance
+	VolcengineMediaKitEnhanceVideoProtocol = generation.VolcengineMediaKitEnhanceVideoProtocol
+	DefaultVideoPromptMaxChars             = generation.DefaultVideoPromptMaxChars
+)
 
 func DecodeModelCapabilityConfig(raw string) (*ModelCapabilityConfig, error) {
 	if strings.TrimSpace(raw) == "" {

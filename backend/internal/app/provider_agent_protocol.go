@@ -5,21 +5,12 @@ import (
 	"errors"
 	"strings"
 
+	"yingce/backend/internal/generation"
 	"yingce/backend/internal/model"
 )
 
-// The browser sends one protocol-neutral conversation. Only the selected
-// provider body is materialized; declarative plugins retain their request paths.
-type canonicalAgentRequest struct {
-	Messages       []map[string]interface{} `json:"messages"`
-	Tools          []map[string]interface{} `json:"tools"`
-	ToolChoice     interface{}              `json:"toolChoice"`
-	SystemPrompt   string                   `json:"systemPrompt"`
-	PromptCacheKey string                   `json:"promptCacheKey,omitempty"`
-	// PassReasoning 允许回传同协议产生的思考内容；auto 使用上游默认，不能误当成关闭。
-	// DeepSeek 等要求带工具的会话回传所有 assistant 轮次的完整 reasoning_content。
-	PassReasoning bool `json:"-"`
-}
+// canonicalAgentRequest 契约类型归属 internal/generation。
+type canonicalAgentRequest = generation.CanonicalAgentRequest
 
 func expandCanonicalAgentRequest(source *canonicalAgentRequest, config providerConfig, declarative bool) (*agentToolRequests, error) {
 	if len(source.Messages) == 0 {

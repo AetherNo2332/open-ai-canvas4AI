@@ -35,7 +35,8 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 		}
 		// Agent vision uses its own inline-pixel contract; ordinary generation follows admin policy.
 		if !inlineVision && len(group) > 0 {
-			mode := []string{input.Config.mediaTransport.Image, input.Config.mediaTransport.Video, input.Config.mediaTransport.Audio}[groupIndex]
+			transport := input.Config.MediaTransport()
+			mode := []string{transport.Image, transport.Video, transport.Audio}[groupIndex]
 			var err error
 			mediaPolicy, err = referenceMediaPolicy(mediaPolicy, mode, input.Mask != nil && groupIndex == 0)
 			if err != nil {

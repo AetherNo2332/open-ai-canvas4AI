@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"yingce/backend/internal/generation"
 )
 
 func requestTextProvider(ctx context.Context, config providerConfig, path string, body map[string]interface{}, protocol string, stream bool, onDelta func(string)) (providerTextResult, error) {
@@ -74,11 +76,11 @@ func extractTextPayload(payload map[string]interface{}, protocol string) string 
 func validateTextPayload(payload map[string]interface{}) error {
 	if code, ok := payload["code"].(float64); ok && code != 0 {
 		rawMessage := defaultString(stringField(payload, "msg"), "请求失败")
-		return providerPayloadError{raw: rawMessage, message: providerPayloadErrorMessage(rawMessage)}
+		return generation.NewPayloadError(rawMessage, providerPayloadErrorMessage(rawMessage))
 	}
 	if errValue, ok := payload["error"].(map[string]interface{}); ok {
 		if message := stringField(errValue, "message"); message != "" {
-			return providerPayloadError{raw: message, message: providerPayloadErrorMessage(message)}
+			return generation.NewPayloadError(message, providerPayloadErrorMessage(message))
 		}
 	}
 	return nil

@@ -7,12 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
+	"yingce/backend/internal/generation"
 	"yingce/backend/internal/model"
-	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/repository"
 )
 
@@ -21,15 +19,15 @@ const (
 	providerCancellationMaxAttempts   = 41
 )
 
-type providerCancellationOutcome string
+type providerCancellationOutcome = generation.CancellationOutcome
 
 type geminiOperation map[string]any
 
 const (
-	providerCancellationPending   providerCancellationOutcome = "pending"
-	providerCancellationConfirmed providerCancellationOutcome = "confirmed"
-	providerCancellationSucceeded providerCancellationOutcome = "succeeded"
-	providerCancellationFailed    providerCancellationOutcome = "failed"
+	providerCancellationPending   = generation.CancellationPending
+	providerCancellationConfirmed = generation.CancellationConfirmed
+	providerCancellationSucceeded = generation.CancellationSucceeded
+	providerCancellationFailed    = generation.CancellationFailed
 )
 
 func (s *Service) startProviderCancellationReconciliation(ctx context.Context) {
@@ -195,94 +193,23 @@ func (s *Service) providerCancellationInput(task *model.Task) (canvasGenerationI
 }
 
 func supportsProviderCancellation(interfaceType string) bool {
-	return interfaceType == string(model.ChannelInterfaceGeminiVeo) || model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(interfaceType))
+	return generation.SupportsBuiltInCancellation(interfaceType)
 }
 
-// supportsProviderCancellation 在手写协议之外，也接受分离式回查且声明了 cancel 的声明式插件：
-// cancel 发出取消，poll 的状态映射确认上游是否真的取消（确认后才退积分）。
-// 其他声明了 cancel 的插件（如 OpenAI Videos 的 DELETE 实为删除）语义未逐一核实，暂不启用。
 func (s *Service) supportsProviderCancellation(interfaceType string) bool {
-	if supportsProviderCancellation(interfaceType) {
-		return true
-	}
-	_, _, ok := s.declarativeCancellationAdapter(context.Background(), interfaceType)
-	return ok
-}
-
-func (s *Service) declarativeCancellationAdapter(ctx context.Context, interfaceType string) (context.Context, protocol.Adapter, bool) {
-	ctx = withProtocolRegistry(ctx, s.protocolRegistry())
-	adapter, ok := declarativeProtocolAdapterForContext(ctx, strings.TrimSpace(interfaceType))
-	if !ok {
-		return ctx, nil, false
-	}
-	metadata := adapter.Metadata()
-	return ctx, adapter, metadata.DetachedPolling && metadata.Cancel != "" && metadata.Poll != ""
+	return s.generationEngine().SupportsCancellation(context.Background(), interfaceType)
 }
 
 func (s *Service) cancelProviderTask(ctx context.Context, input canvasGenerationInput, providerRequestID string) error {
-	if supportsProviderCancellation(input.Config.InterfaceType) {
-		return cancelProviderTask(ctx, input.Config, providerRequestID)
-	}
-	ctx, adapter, ok := s.declarativeCancellationAdapter(ctx, input.Config.InterfaceType)
-	if !ok {
-		return errors.New("当前上游协议不支持取消")
-	}
-	request := protocolRequestFromInput(input)
-	spec, err := adapter.BuildCancel(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: providerRequestID})
-	if err != nil {
-		return err
-	}
-	_, err = executeProtocolRequest(ctx, input.Config, spec)
-	return err
+	return s.generationEngine().CancelProviderTask(ctx, input, providerRequestID)
 }
 
 func (s *Service) queryProviderCancellation(ctx context.Context, input canvasGenerationInput, providerRequestID string) (providerCancellationOutcome, string, error) {
-	if supportsProviderCancellation(input.Config.InterfaceType) {
-		return queryProviderCancellation(ctx, input.Config, providerRequestID)
-	}
-	ctx, adapter, ok := s.declarativeCancellationAdapter(ctx, input.Config.InterfaceType)
-	if !ok {
-		return "", "", errors.New("当前上游协议不支持取消状态查询")
-	}
-	// 只读状态，不下载结果：取消确认前上游已完成的视频按“已完成”结算，不再入库。
-	request := protocolRequestFromInput(input)
-	pollContext := protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: providerRequestID}
-	spec, err := adapter.BuildPoll(ctx, pollContext)
-	if err != nil {
-		return "", "", err
-	}
-	body, err := executeProtocolRequest(ctx, input.Config, spec)
-	if err != nil {
-		return "", "", err
-	}
-	state, err := adapter.ParsePoll(ctx, pollContext, body)
-	if err != nil {
-		return "", "", err
-	}
-	status := string(state.Status)
-	switch state.Status {
-	case protocol.StatusCancelled:
-		return providerCancellationConfirmed, status, nil
-	case protocol.StatusSucceeded:
-		return providerCancellationSucceeded, status, nil
-	case protocol.StatusFailed:
-		return providerCancellationFailed, firstNonEmpty(state.Message, status), nil
-	default:
-		return providerCancellationPending, firstNonEmpty(state.Stage, status), nil
-	}
+	return s.generationEngine().QueryProviderCancellation(ctx, input, providerRequestID)
 }
 
 func cancelProviderTask(ctx context.Context, config providerConfig, providerRequestID string) error {
-	switch {
-	case config.InterfaceType == string(model.ChannelInterfaceGeminiVeo):
-		path := "/" + strings.TrimLeft(providerRequestID, "/") + ":cancel"
-		return postGeminiJSON(ctx, config, path, map[string]any{}, &map[string]any{})
-	case model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(config.InterfaceType)):
-		path := "/contents/generations/tasks/" + url.PathEscape(providerRequestID)
-		return deleteProviderTask(ctx, config, path)
-	default:
-		return errors.New("当前上游协议不支持取消")
-	}
+	return generationEngineForContext(ctx).CancelProviderTask(ctx, canvasGenerationInput{Config: config}, providerRequestID)
 }
 
 func deleteProviderTask(ctx context.Context, config providerConfig, path string) error {
@@ -303,50 +230,7 @@ func deleteProviderTask(ctx context.Context, config providerConfig, path string)
 }
 
 func queryProviderCancellation(ctx context.Context, config providerConfig, providerRequestID string) (providerCancellationOutcome, string, error) {
-	switch {
-	case config.InterfaceType == string(model.ChannelInterfaceGeminiVeo):
-		// Gemini 用 operation.error 表示取消终态，此处必须保留该字段再判断，
-		// 不能让通用 JSON 解包提前把它转换成请求失败。
-		var operation geminiOperation
-		if err := getGeminiJSON(ctx, config, "/"+strings.TrimLeft(providerRequestID, "/"), &operation); err != nil {
-			return "", "", err
-		}
-		if done, _ := operation["done"].(bool); !done {
-			return providerCancellationPending, "running", nil
-		}
-		if errorValue, ok := operation["error"].(map[string]any); ok {
-			code := strings.TrimSpace(fmt.Sprint(errorValue["code"]))
-			message := strings.ToLower(stringField(errorValue, "message"))
-			if code == "1" || code == "1.0" || strings.Contains(message, "cancel") {
-				return providerCancellationConfirmed, "cancelled", nil
-			}
-			return providerCancellationFailed, firstNonEmpty(message, "failed"), nil
-		}
-		return providerCancellationSucceeded, "succeeded", nil
-	case model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(config.InterfaceType)):
-		var state map[string]any
-		if err := getJSON(ctx, config, "/contents/generations/tasks/"+url.PathEscape(providerRequestID), &state); err != nil {
-			return "", "", err
-		}
-		if data, ok := state["data"].(map[string]any); ok {
-			state = data
-		}
-		status := strings.ToLower(strings.TrimSpace(stringField(state, "status")))
-		switch status {
-		case "cancelled", "canceled":
-			return providerCancellationConfirmed, status, nil
-		case "succeeded", "completed":
-			return providerCancellationSucceeded, status, nil
-		case "failed", "expired":
-			return providerCancellationFailed, status, nil
-		case "queued", "running", "processing", "pending":
-			return providerCancellationPending, status, nil
-		default:
-			return providerCancellationPending, firstNonEmpty(status, "unknown"), nil
-		}
-	default:
-		return "", "", errors.New("当前上游协议不支持取消状态查询")
-	}
+	return generationEngineForContext(ctx).QueryProviderCancellation(ctx, canvasGenerationInput{Config: config}, providerRequestID)
 }
 
 func mustJSON(value any) string {

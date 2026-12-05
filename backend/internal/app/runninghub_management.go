@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"yingce/backend/internal/generation"
 )
 
 // RunningHubWorkflowFetchRequest 只用于独立工作流设置页，不进入 ModelChannel。
@@ -355,89 +357,23 @@ func managementIntValue(value any, fallback int) int {
 }
 
 func workflowDynamicSource(name string, fieldType string) string {
-	return workflowDynamicSourceForMode(name, fieldType, "")
+	return generation.WorkflowDynamicSource(name, fieldType)
 }
 
 func workflowDynamicSourceForMode(name string, fieldType string, mode string) string {
-	if source := workflowNamedDynamicSource(name, mode); source != "" {
-		return source
-	}
-	normalizedFieldType := strings.ToUpper(strings.TrimSpace(fieldType))
-	switch normalizedFieldType {
-	case "IMAGE":
-		return "referenceImage"
-	case "VIDEO":
-		return "referenceVideo"
-	case "AUDIO":
-		return "referenceAudio"
-	default:
-		return ""
-	}
+	return generation.WorkflowDynamicSourceForMode(name, fieldType, mode)
 }
 
 func workflowNamedDynamicSource(name string, mode string) string {
-	key := normalizeManagementFieldName(name)
-	switch {
-	case strings.Contains(key, "mask"):
-		return "mask"
-	case workflowDimensionNameSource(key) != "":
-		return workflowDimensionNameSource(key)
-	case key == "ratio" || key == "aspectratio" || key == "imageaspectratio" || key == "imageratio" || key == "videoaspectratio" || key == "videoratio":
-		return "aspectRatio"
-	case key == "videoresolution" || key == "videoquality" || key == "vquality":
-		return "vquality"
-	case key == "size" || key == "imagesize" || key == "imageresolution":
-		return "size"
-	case key == "resolution" && strings.EqualFold(strings.TrimSpace(mode), "video"):
-		return "vquality"
-	case key == "resolution" && strings.EqualFold(strings.TrimSpace(mode), "image"):
-		return "size"
-	case key == "batch" || key == "batchsize" || key == "count" || key == "numimages" || key == "numberofimages" || key == "imagecount" || key == "imagescount":
-		return "count"
-	case key == "quality":
-		return "quality"
-	case key == "duration" || key == "seconds" || key == "durationseconds" || key == "videoseconds" || key == "videoduration" || key == "videodurationseconds" || key == "videolength" || key == "clipduration":
-		return "videoSeconds"
-	case key == "generateaudio" || key == "videogenerateaudio":
-		return "videoGenerateAudio"
-	case key == "watermark" || key == "videowatermark":
-		return "videoWatermark"
-	case key == "audioformat":
-		return "audioFormat"
-	case key == "voice" || key == "audiovoice":
-		return "audioVoice"
-	case key == "audiospeed":
-		return "audioSpeed"
-	case key == "audioinstructions":
-		return "audioInstructions"
-	case key == "transparentbackground" || key == "transparent":
-		return "transparentBackground"
-	default:
-		return ""
-	}
-}
-
-func workflowDimensionNameSource(key string) string {
-	prefixes := []string{"", "image", "video", "size", "output", "target", "latent", "frame", "canvas", "source", "resolution", "final"}
-	for _, prefix := range prefixes {
-		if key == prefix+"width" {
-			return "width"
-		}
-		if key == prefix+"height" {
-			return "height"
-		}
-	}
-	if key == "pixelwidth" || key == "widthpixels" {
-		return "width"
-	}
-	if key == "pixelheight" || key == "heightpixels" {
-		return "height"
-	}
-	return ""
+	return generation.WorkflowNamedDynamicSource(name, mode)
 }
 
 func normalizeManagementFieldName(value string) string {
-	return strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.TrimSpace(value)))
+	return generation.NormalizeFieldName(value)
+}
+
+func workflowDimensionNameSource(key string) string {
+	return generation.WorkflowDimensionNameSource(key)
 }
 
 func isManagementSeedField(value string) bool {
