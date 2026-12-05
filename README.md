@@ -1,3 +1,7 @@
+> 本仓库已迁移至 [AetherNo2332/bashArt](https://github.com/AetherNo2332/bashArt)，后续开发与问题反馈请前往新仓库。
+> 本仓库保留原始历史、Release、镜像与更新器二进制，作为来源记录及旧部署的回退依据；这些历史制品不代表 bashArt 的新构建。
+> 仓库迁移与生产上线、数据库升级是独立操作，请按新仓库的迁移说明安排备份和验证。
+
 <p align="center">
   <img src="web/public/logo.svg" width="88" alt="影策 logo">
 </p>
