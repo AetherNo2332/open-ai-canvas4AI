@@ -17,6 +17,7 @@ import "./feedback-modal.css";
 interface FeedbackModalProps {
     open: boolean;
     onClose: () => void;
+    afterClose?: () => void;
     initialTab?: "submit" | "inbox";
 }
 
@@ -68,7 +69,7 @@ const FEEDBACK_TYPES: FeedbackTypeOption[] = [
     },
 ];
 
-export function FeedbackModal({ open, onClose, initialTab = "submit" }: FeedbackModalProps) {
+export function FeedbackModal({ open, onClose, afterClose, initialTab = "submit" }: FeedbackModalProps) {
     const { t } = useTranslation();
     const { message } = App.useApp();
     const user = useUserStore((state) => state.user);
@@ -256,7 +257,20 @@ export function FeedbackModal({ open, onClose, initialTab = "submit" }: Feedback
     const isBug = type === "bug";
 
     return (
-        <AppModal open={open} onCancel={onClose} footer={null} title={null} closable={false} centered destroyOnHidden={false} width="min(720px, calc(100vw - 24px))" rootClassName="feedback-modal-root" className="feedback-modal" flush>
+        <AppModal
+            open={open}
+            onCancel={onClose}
+            afterClose={afterClose}
+            footer={null}
+            title={null}
+            closable={false}
+            centered
+            destroyOnHidden={false}
+            width="min(720px, calc(100vw - 24px))"
+            rootClassName="feedback-modal-root"
+            className="feedback-modal"
+            flush
+        >
             <div className="feedback-shell" onPaste={handlePaste}>
                 <header className="feedback-header">
                     <span className="feedback-header-icon" aria-hidden="true">

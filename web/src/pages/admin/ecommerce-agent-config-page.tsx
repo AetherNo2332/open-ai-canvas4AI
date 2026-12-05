@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { ArrowUpRight, Clapperboard, Image as ImageIcon, Layers3, ListChecks, RefreshCw, ShoppingBag } from "lucide-react";
+import { ArrowUpRight, Clapperboard, Image as ImageIcon, Layers3, RefreshCw, ShoppingBag } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { getAdminFeatureAvailability } from "@/services/api/auth";
@@ -93,8 +93,7 @@ export default function EcommerceAgentConfigPage() {
             <div className="admin-settings-stack eac-page">
                 <SettingsSectionCard
                     className="eac-section"
-                    layout="stacked"
-                    icon={<ListChecks className="size-4" aria-hidden="true" />}
+
                     title="上线检查"
                     description="必需项全部就绪后，用户才能完整走完「上传商品 → 选方向 → 确认方案 → 出图 → 导出」。"
                     status={features ? <AdminStatusBadge label={missing ? `还差 ${missing} 项` : "可以使用"} tone={missing ? "warning" : "success"} /> : undefined}
@@ -131,7 +130,7 @@ export default function EcommerceAgentConfigPage() {
                 </SettingsSectionCard>
 
                 <div id={stageModelsAnchor}>
-                    <SettingsSectionCard className="eac-section" layout="stacked" icon={<Layers3 className="size-4" aria-hidden="true" />} title="阶段模型" description="电商页按下面的顺序调用模型，所有用户共用，前台不展示也不能更改。">
+                    <SettingsSectionCard className="eac-section" title="阶段模型" description="电商页按下面的顺序调用模型，所有用户共用，前台不展示也不能更改。">
                         <EcommerceStageModels embedded onSaved={() => void load()} />
                     </SettingsSectionCard>
                 </div>

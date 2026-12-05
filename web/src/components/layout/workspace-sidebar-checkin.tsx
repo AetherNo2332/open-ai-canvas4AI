@@ -1,18 +1,18 @@
 import { App } from "antd";
 import { useState } from "react";
-import { Gift, LoaderCircle } from "lucide-react";
+import { Check, Gift, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { formatCredits } from "@/constant/credits";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
-import { sidebarCheckinTitle, shouldShowSidebarCheckin } from "@/lib/sidebar-checkin";
+import { shouldShowSidebarCheckin } from "@/lib/sidebar-checkin";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api/request";
 import { checkinCredits } from "@/services/api/wallet";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useUserStore } from "@/stores/use-user-store";
 
-export function WorkspaceSidebarCheckin({ collapsed }: { collapsed: boolean }) {
+export function WorkspaceSidebarCheckin({ collapsed, variant = "sidebar" }: { collapsed: boolean; variant?: "sidebar" | "menu" }) {
     const { t } = useTranslation();
     const user = useUserStore((state) => state.user);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
@@ -24,16 +24,16 @@ export function WorkspaceSidebarCheckin({ collapsed }: { collapsed: boolean }) {
     const visible = shouldShowSidebarCheckin({
         creditsEnabled,
         checkinBonusMicrocredits: policy?.checkinBonusMicrocredits,
-        checkedInToday: policy?.checkedInToday,
+        checkedInToday: variant === "menu" ? false : policy?.checkedInToday,
     });
     if (!user || !visible || !policy) return null;
 
     const amount = formatCredits(policy.checkinBonusMicrocredits, 2);
-    const title = sidebarCheckinTitle(brandName);
+    const title = t("account.layout.checkin.title", { brand: brandName });
     const summary = t("account.layout.checkin.summary", { title, amount });
 
     const claim = async () => {
-        if (claiming) return;
+        if (claiming || policy.checkedInToday) return;
         setClaiming(true);
         try {
             await checkinCredits();
@@ -50,6 +50,24 @@ export function WorkspaceSidebarCheckin({ collapsed }: { collapsed: boolean }) {
             setClaiming(false);
         }
     };
+
+    if (variant === "menu") {
+        return (
+            <button
+                type="button"
+                className="workspace-account-checkin"
+                title={summary}
+                aria-label={policy.checkedInToday ? `${title} · ${t("account.layout.checkin.claimed")}` : summary}
+                disabled={claiming || policy.checkedInToday}
+                aria-busy={claiming}
+                onClick={() => void claim()}
+            >
+                {claiming ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : policy.checkedInToday ? <Check aria-hidden /> : <Gift aria-hidden />}
+                <span>{title}</span>
+                <small>{policy.checkedInToday ? t("account.layout.checkin.claimed") : claiming ? t("account.layout.checkin.claiming") : `+${amount}`}</small>
+            </button>
+        );
+    }
 
     if (collapsed) {
         return (

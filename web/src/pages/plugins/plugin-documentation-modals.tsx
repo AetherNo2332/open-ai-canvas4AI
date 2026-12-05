@@ -1,4 +1,5 @@
-import { App, Modal, Upload } from "antd";
+import { App, Upload } from "antd";
+import { AppModal as Modal } from "@/components/ui/product/app-modal";
 import { CloudUpload, FileText, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 

@@ -1,6 +1,20 @@
 import { expect, test } from "bun:test";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
+test("后台固定侧栏与表格行距，不再消费用户工作区折叠或密度偏好", async () => {
+    const shell = await Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text();
+    expect(shell).not.toContain("workspace-sidebar-state");
+    expect(shell).not.toContain("toggleCollapsed");
+    expect(shell).not.toContain("AdminDensityProvider");
+    expect(shell).not.toContain("data-admin-density");
+    expect(shell).not.toContain("紧凑表格行距");
+    expect(shell).toContain("打开管理后台导航");
+    expect(shell).toContain("<Collapsible.Root");
+    const tokens = await Bun.file(new URL("../src/pages/admin/theme/admin-tokens.css", import.meta.url)).text();
+    expect(tokens).not.toContain("--admin-sidebar-collapsed");
+    expect(tokens).not.toContain("data-admin-density");
+});
+
 function compactSource(source: string) {
     return source.replace(/\s+/g, " ").trim();
 }
@@ -122,7 +136,7 @@ test("analytics keeps range presets and uses order finances without a separate p
     const source = compactSource(await Bun.file(new URL("../src/pages/admin/components/analytics-panel.tsx", import.meta.url)).text());
 
     expect(source).toContain('type RangePreset = "7d" | "30d" | "60d"');
-    expect(source).toContain('["60d", "60 天"]');
+    expect(source).toContain('{ value: "60d", label: "60 天" }');
     expect(source).toContain('next.set("rangePreset", rangePreset)');
     expect(source).toContain("setRangePreset(undefined)");
     expect(source).not.toContain("模型价格配置");
@@ -151,12 +165,12 @@ test("admin navigation keeps the storage resource page reachable", async () => {
     expect(source).toContain('path: "/admin/resources"');
 });
 
-test("nested admin pages return to their own parent entry", async () => {
+test("nested admin pages preserve explicit back actions without duplicated breadcrumbs", async () => {
     const source = await Bun.file(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url)).text();
     const compacted = compactSource(source);
-    // 子页面的面包屑链接回所属入口（或所属页签），分组名只作文字，不再跳到分组第一项。
-    expect(compacted).toContain("const current = findAdminNavigation(location.pathname)");
-    expect(compacted).toContain("<Link to={current.item.path}");
+    expect(compacted).toContain("onClick={back.onClick}");
+    expect(compacted).toContain("aria-label={back.label}");
+    expect(compacted).not.toContain("admin-page-location");
     expect(compacted).not.toContain("currentSection?.items[0]?.path");
 });
 
@@ -191,9 +205,8 @@ test("admin settings use full-width summaries without selected-card side stripes
     expect(cssSource).not.toContain("grid-template-columns: minmax(0, 1fr) 344px");
     expect(cssSource).not.toContain(".admin-storage-mode-choice::before");
 
-    const featureSelected = sourceSection(cssSource, ".admin-feature-board-row.is-selected {", ".admin-feature-board-row.is-dirty {");
     const drawingSelected = sourceSection(cssSource, ".admin-drawing-engine-choice.is-selected {", ".admin-drawing-engine-choice.is-unavailable");
-    expect(featureSelected).not.toContain("inset 3px 0 0");
+    expect(cssSource).not.toContain(".admin-feature-board-row");
     expect(drawingSelected).not.toContain("inset 3px 0 0");
 });
 
@@ -263,7 +276,7 @@ test("task-first settings reveal dependent configuration only after the primary 
     expect(thirdPartySource).not.toContain('className="admin-third-party-overview"');
     expect(sourceSection(thirdPartySource, "const changeEnabled", "const markTokenForRemoval")).not.toContain("save(");
 
-    expect(compactSource(cssSource)).toContain(".admin-feature-board { width: 100%; max-width: none; grid-template-columns: minmax(0, 1fr);");
+    expect(featureSource).toContain('<Card className="afp-list">');
 });
 
 test("admin tables keep requested filters and actions in the intended positions", async () => {
@@ -395,8 +408,9 @@ test("admin console tokens and shell stay isolated from the user workspace", asy
         Bun.file(new URL("../src/styles/globals.css", import.meta.url)).text(),
     ]);
 
-    expect(tokens).toContain("--admin-canvas: #f7f8fa;");
-    expect(tokens).toContain("--admin-canvas: #111317;");
+    expect(tokens).toContain("--admin-canvas: #171717;");
+    expect(tokens).toContain("--admin-font: var(--studio-font-sans);");
+    expect(tokens).toContain("color-scheme: dark;");
     expect(tokens).not.toContain("--admin-layer-0: var(--workspace-");
     expect(tokens).not.toContain("--admin-layer-0: var(--skin-admin-");
     expect(shell).toContain("data-admin-root");

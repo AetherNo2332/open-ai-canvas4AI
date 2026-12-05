@@ -2,7 +2,7 @@
 
 import { type AdminAppearance, type AppearanceAssetSlot } from "@/services/api/appearance";
 import { type ReactNode, type RefObject, useEffect, useMemo } from "react";
-import { Image as ImageIcon, MonitorPlay, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import { Button, Skeleton } from "antd";
 import { DEFAULT_PUBLIC_APPEARANCE } from "@/stores/use-appearance-store";
 import { cn } from "@/lib/utils";
@@ -45,14 +45,13 @@ export function AssetPicker({
     const rule = FILE_RULES[slot];
     return (
         <div className="admin-appearance-asset-row">
-            <span className="admin-appearance-asset-icon">{slot === "video" ? <MonitorPlay /> : <ImageIcon />}</span>
             <span className="admin-appearance-asset-copy">
                 <strong>{title}</strong>
                 <small>{description}</small>
                 <em>{file ? `${file.name} · ${formatBytes(file.size)}` : configured ? "已配置自定义文件" : emptyLabel || "使用项目原始文件"}</em>
             </span>
             <span className="admin-appearance-asset-actions">
-                <input ref={inputRef} type="file" accept={rule.accept} onChange={(event) => onSelect(slot, event.target.files?.[0])} />
+                <input ref={inputRef} type="file" accept={rule.accept} aria-label={title} disabled={disabled} onChange={(event) => onSelect(slot, event.target.files?.[0])} />
                 <Button icon={<Upload className="size-3.5" />} disabled={disabled} onClick={() => inputRef.current?.click()}>
                     选择文件
                 </Button>

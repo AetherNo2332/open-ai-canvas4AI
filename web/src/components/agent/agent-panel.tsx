@@ -1104,9 +1104,9 @@ export function AgentPanel({
                 style={
                     {
                         ...panelLayout.style,
-                        "--agent-surface-base": theme.node.panel,
-                        "--agent-ink": theme.node.text,
-                        "--agent-accent": theme.accent.primary,
+                        "--agent-surface-base": `var(--studio-surface, ${theme.node.panel})`,
+                        "--agent-ink": `var(--studio-text, ${theme.node.text})`,
+                        "--agent-accent": `var(--studio-text, ${theme.accent.primary})`,
                         "--agent-shadow-color": theme.spatial.shadow,
                     } as CSSProperties & Record<`--${string}`, string>
                 }

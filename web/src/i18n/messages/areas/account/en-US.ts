@@ -53,6 +53,8 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
             label: "Account storage, {{summary}}",
         },
         checkin: {
+            title: "{{brand}} daily rewards",
+            claimed: "Claimed today",
             summary: "{{title}}, claim {{amount}} credits today",
             success: "Checked in. Credits added.",
             failed: "Claim failed",

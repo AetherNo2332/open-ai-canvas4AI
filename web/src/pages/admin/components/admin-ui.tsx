@@ -1,11 +1,11 @@
-import { App, Button, Dropdown, Table } from "antd";
+import { App, Button, Dropdown, Pagination, Table } from "antd";
 import type { ButtonProps, MenuProps, TableProps } from "antd";
 import { saveAs } from "file-saver";
-import { CheckSquare2, ChevronDown, ChevronLeft, ChevronRight, Download, ListFilter, RotateCcw, SearchX, X } from "lucide-react";
+import { CheckSquare2, ChevronDown, Download, ListFilter, RotateCcw, SearchX, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
-import { Select } from "@/components/ui/base/select";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const configuredSecretText = "已配置 · 留空不改";
 
@@ -21,17 +21,21 @@ export function AdminStatusBadge({ label, tone = "neutral", title }: { label: st
 
 export function AdminStatTile({ label, value, detail, trend }: { label: string; value: string | number; detail?: string; trend?: { value: string; tone?: AdminStatusTone } }) {
     return (
-        <div className="admin-stat-tile">
-            <div className="admin-stat-tile-label">{label}</div>
-            <div className="admin-stat-tile-value">{value}</div>
-            {trend || detail ? (
-                <div className="admin-stat-tile-detail">
-                    {trend ? <AdminStatusBadge label={trend.value} tone={trend.tone || "neutral"} /> : null}
-                    {trend && detail ? <span className="mx-2">·</span> : null}
-                    {detail ? <span>{detail}</span> : null}
-                </div>
-            ) : null}
-        </div>
+        <Card className="admin-stat-tile">
+            <CardHeader className="p-0">
+                <CardTitle className="admin-stat-tile-label">{label}</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+                <div className="admin-stat-tile-value">{value}</div>
+                {trend || detail ? (
+                    <div className="admin-stat-tile-detail">
+                        {trend ? <AdminStatusBadge label={trend.value} tone={trend.tone || "neutral"} /> : null}
+                        {trend && detail ? <span className="mx-2">·</span> : null}
+                        {detail ? <span>{detail}</span> : null}
+                    </div>
+                ) : null}
+            </CardContent>
+        </Card>
     );
 }
 
@@ -88,13 +92,6 @@ export function ListToolbar({
     );
 }
 
-function pageItems(current: number, pages: number): Array<number | "…"> {
-    if (pages <= 7) return Array.from({ length: pages }, (_, index) => index + 1);
-    if (current <= 4) return [1, 2, 3, 4, 5, "…", pages];
-    if (current >= pages - 3) return [1, "…", pages - 4, pages - 3, pages - 2, pages - 1, pages];
-    return [1, "…", current - 1, current, current + 1, "…", pages];
-}
-
 export function PaginationBar({
     current,
     pageSize,
@@ -113,34 +110,20 @@ export function PaginationBar({
     itemLabel?: string;
 }) {
     if (!alwaysShow && total <= pageSize && current === 1) return null;
-    const pages = Math.max(1, Math.ceil(total / pageSize));
-    const start = total === 0 ? 0 : (current - 1) * pageSize + 1;
-    const end = total === 0 ? 0 : Math.min(total, current * pageSize);
-    const items = pageItems(current, pages);
     return (
-        <div className="admin-pagination-bar">
-            <span className="admin-pagination-total">{total === 0 ? `共 0 ${itemLabel}` : `${start}-${end} / 共 ${total} ${itemLabel}`}</span>
-            <Select size="small" value={pageSize} className="admin-pagination-size" options={pageSizeOptions.map((size) => ({ value: size, label: `${size} ${itemLabel}/页` }))} onChange={(value) => onChange(1, Number(value))} aria-label="每页条数" />
-            <div className="admin-pagination-pages" role="navigation" aria-label="分页">
-                <button type="button" className="admin-pagination-btn" disabled={current <= 1} aria-label="上一页" onClick={() => onChange(current - 1, pageSize)}>
-                    <ChevronLeft className="size-4" />
-                </button>
-                {items.map((item, index) =>
-                    item === "…" ? (
-                        <span key={`ellipsis-${index}`} className="admin-pagination-ellipsis">
-                            …
-                        </span>
-                    ) : (
-                        <button key={item} type="button" className={cn("admin-pagination-btn", item === current && "is-active")} aria-current={item === current ? "page" : undefined} onClick={() => onChange(item, pageSize)}>
-                            {item}
-                        </button>
-                    ),
-                )}
-                <button type="button" className="admin-pagination-btn" disabled={current >= pages} aria-label="下一页" onClick={() => onChange(current + 1, pageSize)}>
-                    <ChevronRight className="size-4" />
-                </button>
-            </div>
-        </div>
+        <nav className="admin-pagination-bar" aria-label="分页">
+            <Pagination
+                size="small"
+                current={current}
+                pageSize={pageSize}
+                total={total}
+                pageSizeOptions={pageSizeOptions}
+                showSizeChanger
+                responsive
+                showTotal={(count, range) => (count === 0 ? `共 0 ${itemLabel}` : `${range[0]}–${range[1]} / 共 ${count} ${itemLabel}`)}
+                onChange={(page, nextSize) => onChange(nextSize === pageSize ? page : 1, nextSize)}
+            />
+        </nav>
     );
 }
 
@@ -380,7 +363,6 @@ export function AdminRowActions({ primary, actions, visibleActionCount }: { prim
 }
 
 export function SettingsSectionCard({
-    icon,
     title,
     description,
     status,
@@ -388,9 +370,7 @@ export function SettingsSectionCard({
     footer,
     className,
     contentClassName,
-    layout = "split",
 }: {
-    icon?: ReactNode;
     title: string;
     description?: string;
     status?: { label: string; color?: string } | ReactNode;
@@ -398,14 +378,11 @@ export function SettingsSectionCard({
     footer?: ReactNode;
     className?: string;
     contentClassName?: string;
-    layout?: "split" | "stacked";
 }) {
-    const isStacked = layout === "stacked";
     return (
-        <section className={cn("admin-settings-section", isStacked && "is-stacked", className)}>
-            <div className={cn("admin-settings-section-summary", icon && "has-icon")}>
+        <section aria-label={title} className={cn("admin-settings-section", className)}>
+            <header className="admin-settings-section-summary">
                 <div className="admin-settings-section-summary-main flex min-w-0 items-center gap-3">
-                    {icon ? <span className="admin-feature-domain-icon">{icon}</span> : null}
                     <div className="min-w-0">
                         <h2>{title}</h2>
                         {description ? <p>{description}</p> : null}
@@ -420,11 +397,11 @@ export function SettingsSectionCard({
                         )}
                     </div>
                 ) : null}
-            </div>
-            <div className={cn("admin-settings-section-content min-w-0", contentClassName)}>
+            </header>
+            <Card className={cn("admin-settings-section-content min-w-0", contentClassName)}>
                 {children}
                 {footer ? <div className="admin-settings-section-footer flex flex-wrap items-center justify-between gap-3 px-3 py-3">{footer}</div> : null}
-            </div>
+            </Card>
         </section>
     );
 }

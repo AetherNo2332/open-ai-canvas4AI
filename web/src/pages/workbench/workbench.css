@@ -1,6 +1,6 @@
 /* 图片 / 视频生成工作台（/toolbox/image、/toolbox/video）。
    页面只组合全站 token：表面与文字来自 --user-*，选中态来自 --control-selected-*，分类色来自 --product-accent-*。
-   规范见 docs/ui-design-system.md：卡片默认无边、hover 只换表面、按钮不加渐变与发光、左侧不画竖条。 */
+   规范见 docs/ui-design-system.md：输入与普通操作复用公共近黑材质，状态颜色保持语义。 */
 
 :is(.wb-shell, .wb-library-modal, .wb-viewer-modal) {
     --wb-page: var(--user-page-bg);
@@ -253,7 +253,9 @@
     height: 100%;
     overflow: hidden;
     border-radius: var(--r-2xl);
-    background: var(--wb-panel);
+    border: 1px solid var(--wb-line);
+    background: var(--studio-texture, var(--wb-panel));
+    box-shadow: var(--studio-inset, none);
 }
 .wb-composer-head {
     display: flex;

@@ -1,11 +1,12 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { Button, Image as AntImage, Modal } from "antd";
+import { Button, Image as AntImage } from "antd";
 import { Bell, BellOff, CircleAlert, Info, Pin, ShieldAlert, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { currentLocale, translate } from "@/i18n";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { AnnouncementContent } from "@/components/ui/announcement-content";
+import { AppModal } from "@/components/ui/product/app-modal";
 import { announcementImageUrl, type AnnouncementLevel, type SystemAnnouncement } from "@/services/api/announcements";
 
 type AnnouncementTimelineModalProps = {
@@ -33,7 +34,7 @@ export function AnnouncementTimelineModal({ open, announcements, loading = false
     const reducedMotion = useReducedMotion();
 
     return (
-        <Modal
+        <AppModal
             open={open}
             width={960}
             centered
@@ -114,7 +115,7 @@ export function AnnouncementTimelineModal({ open, announcements, loading = false
                     </motion.div>
                 )}
             </AnimatePresence>
-        </Modal>
+        </AppModal>
     );
 }
 
@@ -124,8 +125,7 @@ function AnnouncementTimelineItem({ announcement, last, reducedMotion }: { annou
     const Icon = meta.icon;
     return (
         <motion.article
-            variants={{ hidden: { opacity: 0, y: 10 }, visible: { opacity: 1, y: 0, transition: { duration: aceternityMotion.duration.state, ease: aceternityMotion.easing.enter } } }}
-            whileHover={reducedMotion ? undefined : { x: 2 }}
+            variants={{ hidden: { opacity: 0, y: reducedMotion ? 0 : 10 }, visible: { opacity: 1, y: 0, transition: { duration: aceternityMotion.duration.state, ease: aceternityMotion.easing.enter } } }}
             className="relative grid grid-cols-[26px_minmax(0,1fr)] gap-3 pb-7 last:pb-2 sm:grid-cols-[32px_minmax(0,1fr)] sm:gap-4"
         >
             <div className="relative flex justify-center pt-2" aria-hidden>

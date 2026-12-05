@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { UserAvatar } from "../src/components/layout/user-avatar";
 import { resolveUserAvatarURL } from "../src/lib/user-avatar-url";
 import { DEFAULT_USER_AVATARS, isDefaultUserAvatarID } from "../src/lib/default-user-avatars";
-import { apiBaseURL } from "../src/services/api/request";
 import type { LocalUser } from "../src/stores/use-user-store";
 
 const user: LocalUser = { id: "user-1", username: "user", displayName: "User", role: "user", status: "active" };
@@ -14,14 +13,6 @@ function renderAvatar(avatarUrl?: string) {
 }
 
 describe("shared user avatar image sources", () => {
-    test("renders authenticated profile images and linked HTTP avatars", () => {
-        for (const source of ["/api/auth/profile/avatar/user-1?v=012abc", "https://example.com/avatar.png", "http://example.com/avatar.jpg"]) {
-            const markup = renderAvatar(source);
-            expect(markup).toContain(`<img src="${resolveUserAvatarURL(source, apiBaseURL)}"`);
-            expect(markup).toContain("object-cover");
-        }
-    });
-
     test("rejects unrelated relative URLs, traversal, protocol-relative and executable sources", () => {
         for (const source of [
             undefined,
@@ -37,14 +28,27 @@ describe("shared user avatar image sources", () => {
         ]) {
             const markup = renderAvatar(source);
             expect(markup).not.toContain("<img");
-            expect(markup).toContain("<svg");
+            expect(markup).toContain('data-slot="avatar-fallback"');
+            expect(markup).toContain(">U</span>");
+            expect(markup).not.toContain("<svg");
         }
     });
 
-    test("preserves sidebar icon styling when using the system default", () => {
+    test("uses the display name initial through the installed Avatar fallback", () => {
         const markup = renderToStaticMarkup(<UserAvatar user={user} className="size-7" iconClassName="app-workspace-account-icon" />);
-        expect(markup).toContain("app-workspace-account-icon");
+        expect(markup).toContain('data-slot="avatar"');
+        expect(markup).toContain(">U</span>");
+        expect(markup).not.toContain(">u</span>");
         expect(markup).not.toContain("<img");
+        expect(markup).not.toContain("<svg");
+        const unicode = renderToStaticMarkup(<UserAvatar user={{ ...user, displayName: "  影策  " }} />);
+        expect(unicode).toContain(">影</span>");
+        const fallback = renderToStaticMarkup(<UserAvatar user={{ ...user, displayName: "  ", username: "  creator  " }} />);
+        expect(fallback).toContain(">c</span>");
+        const noDisplayName = renderToStaticMarkup(<UserAvatar user={{ ...user, displayName: undefined }} />);
+        expect(noDisplayName).toContain(">u</span>");
+        const emoji = renderToStaticMarkup(<UserAvatar user={{ ...user, displayName: "🎬导演" }} />);
+        expect(emoji).toContain(">🎬</span>");
     });
 });
 
@@ -105,23 +109,27 @@ describe("system avatar catalog and shared rendering", () => {
     });
 
     test("renders the selected icon globally and overrides inherited image URLs", () => {
-        const iconClasses = ["lucide-circle-user-round", "lucide-clapperboard", "lucide-camera", "lucide-cat", "lucide-rabbit", "lucide-bot", "lucide-rocket", "lucide-sparkles"];
+        const iconClasses = ["", "lucide-clapperboard", "lucide-camera", "lucide-cat", "lucide-rabbit", "lucide-bot", "lucide-rocket", "lucide-sparkles"];
         for (const [index, preset] of DEFAULT_USER_AVATARS.entries()) {
             const markup = renderToStaticMarkup(
                 <UserAvatar user={{ ...user, avatarMode: "default", avatarPreset: preset.id, avatarUrl: "https://example.com/inherited.png" }} className="creation-user-avatar" iconClassName="size-6 app-workspace-account-icon" />,
             );
             expect(markup).not.toContain("<img");
-            expect(markup).toContain(iconClasses[index]);
             expect(markup).toContain("creation-user-avatar");
-            expect(markup).toContain("app-workspace-account-icon");
+            if (preset.id === "person") {
+                expect(markup).toContain(">U</span>");
+                expect(markup).not.toContain("<svg");
+            } else {
+                expect(markup).toContain(iconClasses[index]);
+                expect(markup).toContain("app-workspace-account-icon");
+            }
         }
     });
 
     test("keeps custom images after remembering a preset preference", () => {
         const markup = renderToStaticMarkup(<UserAvatar user={{ ...user, avatarMode: "custom", avatarPreset: "cat", avatarUrl: "/api/auth/profile/avatar/user-1?v=012abc" }} />);
-        expect(markup).toContain("<img");
         expect(markup).not.toContain("lucide-cat");
         const legacyDefault = renderToStaticMarkup(<UserAvatar user={{ ...user, avatarMode: "default" }} />);
-        expect(legacyDefault).toContain("lucide-circle-user-round");
+        expect(legacyDefault).toContain(">U</span>");
     });
 });

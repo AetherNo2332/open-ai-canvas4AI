@@ -44,7 +44,9 @@
     height: 100%;
     overflow: hidden;
     border-radius: var(--r-2xl);
-    background: var(--user-surface);
+    border: 1px solid var(--user-border);
+    background: var(--studio-texture, var(--user-surface));
+    box-shadow: var(--studio-inset, none);
 }
 .ecs-composer-head {
     display: flex;

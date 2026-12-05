@@ -13,6 +13,8 @@ import { exportAdminAnalytics, getAdminAnalytics, listAdminUsers, type AdminRefe
 import { analyticsFinanceColumns, formatCredits, formatFinanceCost, formatFinanceMargin } from "./analytics-finance";
 import { formatCountDelta, formatNumber, formatRateDelta } from "./analytics-trend-delta";
 import { Select } from "@/components/ui/base/select";
+import { Card } from "@/components/ui/card";
+import { AdminSegmented } from "../ui/controls";
 
 type Props = {
     users: AdminReferenceData["users"];
@@ -263,19 +265,16 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                     </>
                 }
             >
-                <div className="admin-analytics-range-presets" role="group" aria-label="快捷时间范围">
-                    {(
-                        [
-                            ["7d", "7 天"],
-                            ["30d", "30 天"],
-                            ["60d", "60 天"],
-                        ] as const
-                    ).map(([value, label]) => (
-                        <button key={value} type="button" className={rangePreset === value ? "is-active" : undefined} aria-pressed={rangePreset === value} onClick={() => applyRangePreset(value)}>
-                            {label}
-                        </button>
-                    ))}
-                </div>
+                <AdminSegmented<RangePreset>
+                    ariaLabel="快捷时间范围"
+                    value={rangePreset}
+                    onChange={applyRangePreset}
+                    options={[
+                        { value: "7d", label: "7 天" },
+                        { value: "30d", label: "30 天" },
+                        { value: "60d", label: "60 天" },
+                    ]}
+                />
             </ListToolbar>
 
             {financeUnavailable && <Alert type="warning" showIcon title="后端未返回完整财务统计，缺失金额显示为 --。请确认后端已更新并重启后刷新。" />}
@@ -360,19 +359,16 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                             <h2 id="admin-analytics-trend-title">{trendTitle}</h2>
                             <p>{trendMetric === "volume" ? "生成任务与模型生成请求分开统计，不含状态查询、下载与保存。" : trendMetric === "quality" ? "成功率按模型生成请求计算；没有请求的日期留空。" : "活跃用户按自然日去重统计。"}</p>
                         </div>
-                        <div className="admin-analytics-trend-switch" role="group" aria-label="趋势指标">
-                            {(
-                                [
-                                    ["volume", "用量"],
-                                    ["quality", "质量"],
-                                    ["activity", "活跃"],
-                                ] as const
-                            ).map(([value, label]) => (
-                                <button key={value} type="button" className={trendMetric === value ? "is-active" : undefined} aria-pressed={trendMetric === value} onClick={() => setTrendMetric(value)}>
-                                    {label}
-                                </button>
-                            ))}
-                        </div>
+                        <AdminSegmented<TrendMetric>
+                            ariaLabel="趋势指标"
+                            value={trendMetric}
+                            onChange={setTrendMetric}
+                            options={[
+                                { value: "volume", label: "用量" },
+                                { value: "quality", label: "质量" },
+                                { value: "activity", label: "活跃" },
+                            ]}
+                        />
                     </div>
                     {trendHasData ? (
                         <div className="admin-analytics-chart" role="img" aria-label={`${trendTitle}图`}>
@@ -506,7 +502,7 @@ export default function AnalyticsPanel({ users, channels }: Props) {
 
 function AnalyticsHealthCard({ icon, label, value, trend, detail, tone = "neutral" }: { icon: ReactNode; label: string; value: ReactNode; trend?: { value: string; tone?: AdminStatusTone }; detail?: string; tone?: AdminStatusTone }) {
     return (
-        <article className="admin-analytics-health-card" data-tone={tone}>
+        <Card role="group" aria-label={label} className="admin-analytics-health-card" data-tone={tone}>
             <div className="admin-analytics-health-card-heading">
                 <span aria-hidden="true">{icon}</span>
                 <span>{label}</span>
@@ -516,7 +512,7 @@ function AnalyticsHealthCard({ icon, label, value, trend, detail, tone = "neutra
                 {trend ? <AdminStatusBadge label={trend.value} tone={trend.tone || "neutral"} /> : null}
                 {detail ? <span>{detail}</span> : null}
             </div>
-        </article>
+        </Card>
     );
 }
 

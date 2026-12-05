@@ -1,12 +1,12 @@
 /* 短剧自动制作：作品列表、新建流程与制作台。只引用设计 token，不散落颜色字面值。 */
 
 .drama-root {
-    --drama-line: color-mix(in oklab, var(--foreground) 9%, transparent);
-    --drama-line-strong: color-mix(in oklab, var(--foreground) 16%, transparent);
-    --drama-muted: color-mix(in oklab, var(--foreground) 56%, transparent);
-    --drama-faint: color-mix(in oklab, var(--foreground) 38%, transparent);
-    --drama-panel: color-mix(in oklab, var(--surface) 72%, var(--background));
-    --drama-sunken: color-mix(in oklab, var(--foreground) 3%, var(--background));
+    --drama-line: var(--user-border);
+    --drama-line-strong: var(--user-border-strong);
+    --drama-muted: var(--user-ink-muted);
+    --drama-faint: var(--user-ink-soft);
+    --drama-panel: var(--user-surface);
+    --drama-sunken: var(--user-surface-raised);
     --drama-ok: var(--status-success);
     --drama-warn: var(--status-warning);
     --drama-err: var(--status-error);

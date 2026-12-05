@@ -21,20 +21,20 @@
 }
 
 :where(.ant-input:not(textarea), .ant-input-affix-wrapper, .ant-input-number, .ant-input-number-affix-wrapper, .ant-input-group-wrapper .ant-input-group-addon, .ant-otp-input) {
-    border-color: transparent !important;
+    border-color: var(--unified-input-border, transparent) !important;
     border-radius: var(--r-lg) !important;
     background: var(--unified-input-surface) !important;
-    box-shadow: none !important;
+    box-shadow: var(--unified-input-shadow, none) !important;
     transition:
         background-color var(--motion-state, 180ms) ease,
         color var(--motion-state, 180ms) ease !important;
 }
 
 :where(textarea.ant-input, .ant-input-textarea textarea.ant-input) {
-    border-color: transparent !important;
+    border-color: var(--unified-input-border, transparent) !important;
     border-radius: var(--r-lg) !important;
     background: var(--unified-input-surface) !important;
-    box-shadow: none !important;
+    box-shadow: var(--unified-input-shadow, none) !important;
 }
 
 :where(
@@ -43,13 +43,13 @@
     .ant-input-number:not(.ant-input-number-disabled):hover,
     .ant-input-number-affix-wrapper:not(.ant-input-number-affix-wrapper-disabled):hover
 ) {
-    border-color: transparent !important;
+    border-color: var(--unified-input-hover-border, transparent) !important;
     background: var(--unified-input-surface-hover) !important;
-    box-shadow: none !important;
+    box-shadow: var(--unified-input-shadow, none) !important;
 }
 
 :where(.ant-input:focus, .ant-input-focused, .ant-input-affix-wrapper-focused, .ant-input-number-focused, .ant-input-number-affix-wrapper-focused) {
-    border-color: transparent !important;
+    border-color: var(--unified-input-hover-border, transparent) !important;
     background: var(--unified-input-surface-focus) !important;
     outline: none !important;
     box-shadow: none !important;

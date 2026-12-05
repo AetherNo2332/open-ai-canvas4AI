@@ -74,6 +74,7 @@ const TextureButton = React.forwardRef<HTMLButtonElement, UnifiedButtonProps>(({
             className={cn(
                 "inline-flex shrink-0 cursor-pointer whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none [&>span]:motion-reduce:transition-none",
                 buttonVariantsOuter({ variant, size }),
+                (variant === "secondary" || variant === "minimal" || variant === "icon") && "studio-texture",
                 className,
             )}
             type={type}

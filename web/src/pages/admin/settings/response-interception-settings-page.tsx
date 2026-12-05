@@ -1,6 +1,6 @@
 import { App, Button, Input, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, ArrowDown, ArrowUp, BadgeCheck, Eye, ListOrdered, Plus, RefreshCw, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, BadgeCheck, Eye, Plus, RefreshCw, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 
@@ -288,7 +288,7 @@ export default function ResponseInterceptionSettingsPage() {
                 <div id="admin-intercept-policy" className="admin-settings-anchor">
                     <SettingsSectionCard
                         className="admin-intercept-section admin-intercept-policy-section"
-                        icon={<ShieldAlert className="size-4" aria-hidden="true" />}
+
                         title="1. 是否替换用户可见的上游错误"
                         description="这是响应拦截的主开关。关闭时规则继续保留，但不会改写用户最终看到的错误文案。"
                         status={<AdminStatusBadge label={enabledDirty ? (enabled ? "待启用" : "待停用") : enabled ? "已启用" : "已停用"} tone={enabledDirty ? "warning" : enabled ? "success" : "neutral"} />}
@@ -339,7 +339,7 @@ export default function ResponseInterceptionSettingsPage() {
                         <div id="admin-intercept-rules" className="admin-settings-anchor">
                             <SettingsSectionCard
                                 className="admin-intercept-section admin-intercept-rules-section"
-                                icon={<ListOrdered className="size-4" aria-hidden="true" />}
+
                                 title="2. 配置替换规则与优先级"
                                 description="越靠前的规则越先匹配；命中后停止继续检查。匹配文案最多 200 字，替换文案最多 500 字。"
                                 status={<AdminStatusBadge label={`${draft.rules.length}/${MAX_RULES} 条`} tone={duplicateRuleIndexes.size ? "warning" : draft.rules.length ? "info" : "neutral"} />}
@@ -454,7 +454,7 @@ export default function ResponseInterceptionSettingsPage() {
                         <div id="admin-intercept-preview" className="admin-settings-anchor">
                             <SettingsSectionCard
                                 className="admin-intercept-section admin-intercept-preview-section"
-                                icon={<Eye className="size-4" aria-hidden="true" />}
+
                                 title="3. 本地预览用户最终文案"
                                 description="使用当前草稿模拟服务端的裁剪、忽略大小写包含和首条命中逻辑；内容不会发送或保存。"
                                 status={<AdminStatusBadge label="仅当前浏览器" tone="neutral" />}

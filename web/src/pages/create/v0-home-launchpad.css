@@ -1,20 +1,8 @@
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/noto-sans-sc";
-@import "@fontsource-variable/noto-serif-sc";
-
 [data-home-launchpad] {
     color-scheme: dark;
-    --background: #000000;
-    --foreground: #fafafa;
-    --primary: #fafafa;
-    --primary-foreground: #09090b;
-    --muted: #18181b;
-    --muted-foreground: #a1a1aa;
-    --border: #27272a;
-    --input: #27272a;
-    --texture-top: #1b1b1e;
-    --texture-bottom: #111113;
-    --home-font-sans: "Geist Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+    --texture-top: var(--studio-texture-top);
+    --texture-bottom: var(--studio-texture-bottom);
+    --home-font-sans: var(--studio-font-sans);
     font-family: var(--home-font-sans);
     font-optical-sizing: auto;
     font-synthesis: none;
@@ -27,12 +15,8 @@
     margin: revert-layer;
 }
 
-[data-home-launchpad] :where(h1, h2, button, textarea, .studio-navigation-brand, .studio-navigation-link) {
+[data-home-launchpad] :where(h1, h2, button, textarea, .studio-navigation-brand) {
     font-family: var(--home-font-sans);
-}
-
-[data-home-launchpad] .v0-home-texture {
-    background-color: #303034;
 }
 
 /* 保留 Tailwind 的标题省略，避免 AntD 的 button reset 恢复 overflow: visible。 */
@@ -41,7 +25,7 @@
 }
 
 [data-home-launchpad] .v0-home-greeting-name {
-    font-family: "Noto Serif SC Variable", "Songti SC", SimSun, "Yu Mincho", "Hiragino Mincho ProN", Batang, ui-serif, Georgia, serif;
+    font-family: var(--studio-font-serif);
     font-weight: 500;
 }
 
@@ -50,27 +34,6 @@
     --card: var(--texture-top);
     --secondary: var(--texture-bottom);
     background-color: var(--texture-bottom);
-}
-
-[data-home-launchpad] .v0-home-texture:hover {
-    --texture-top: #242427;
-    --texture-bottom: #18181b;
-}
-
-[data-home-launchpad] .v0-home-texture[aria-pressed="true"] {
-    --texture-top: #232326;
-    --texture-bottom: #161618;
-    background-color: #52525b;
-}
-
-[data-home-launchpad] .v0-home-texture:active {
-    --texture-top: #111113;
-    --texture-bottom: #18181b;
-}
-
-[data-home-launchpad] .v0-home-texture > span {
-    color: inherit;
-    background-image: linear-gradient(to bottom, var(--texture-top), var(--texture-bottom));
 }
 
 [data-home-launchpad] .v0-home-footer-logo {

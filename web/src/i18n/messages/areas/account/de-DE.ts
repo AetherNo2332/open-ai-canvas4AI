@@ -53,6 +53,8 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
             label: "Kontospeicher, {{summary}}",
         },
         checkin: {
+            title: "{{brand}} Tagesbonus",
+            claimed: "Heute abgeholt",
             summary: "{{title}}, heute {{amount}} Credits abholen",
             success: "Check-in erfolgreich. Credits gutgeschrieben.",
             failed: "Abholen fehlgeschlagen",

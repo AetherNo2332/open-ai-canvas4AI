@@ -1,14 +1,5 @@
 import { expect, test } from "bun:test";
-import { adminDensityStorageKey, normalizeAdminDensity } from "../src/pages/admin/components/admin-density";
 import { logBillingLabel, logStatus, normalizeLogView } from "../src/pages/admin/logs/log-view";
-
-test("后台默认紧凑，密度偏好按账号隔离且拒绝无效值", () => {
-    expect(normalizeAdminDensity(null)).toBe("compact");
-    expect(normalizeAdminDensity("invalid")).toBe("compact");
-    expect(normalizeAdminDensity("comfortable")).toBe("comfortable");
-    expect(adminDensityStorageKey("ops:a")).not.toBe(adminDensityStorageKey("ops:b"));
-    expect(adminDensityStorageKey("ops:a")).toContain("ops%3Aa");
-});
 
 test("请求视图默认排障，全部字段和账务仍可单独读取", () => {
     expect(normalizeLogView(null)).toBe("troubleshoot");

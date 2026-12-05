@@ -1,5 +1,5 @@
 export const DEFAULT_USER_AVATARS = [
-    { id: "person", label: "默认人像" },
+    { id: "person", label: "用户名字首字" },
     { id: "director", label: "导演" },
     { id: "camera", label: "摄影师" },
     { id: "cat", label: "小猫" },

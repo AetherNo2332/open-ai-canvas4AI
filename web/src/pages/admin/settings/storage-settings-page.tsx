@@ -1,5 +1,5 @@
 import { AdminPageFrame } from "../components/admin-shell";
-import { AlertTriangle, RefreshCw, Database, RotateCcw, HardDrive, Cloud, Check, ShieldCheck, Server, BadgeCheck, Save, Globe2, LocateFixed, KeyRound, Wifi } from "lucide-react";
+import { AlertTriangle, RefreshCw, Database, RotateCcw, HardDrive, Cloud, Check, ShieldCheck, BadgeCheck, Save, Globe2, LocateFixed, KeyRound, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Select, Switch } from "@/pages/admin/ui/controls";
 import { App, Form, Skeleton, Button, Input } from "antd";
@@ -349,7 +349,7 @@ export default function StorageSettingsPage() {
                 <div id="admin-storage-mode" className="admin-settings-anchor">
                     <SettingsSectionCard
                         className="admin-storage-section admin-storage-mode-section"
-                        icon={<HardDrive className="size-4" aria-hidden="true" />}
+
                         title="1. 选择新资源存储位置"
                         description="先选择一种存储方式。选择结果会决定下一步需要填写的接入信息，不会迁移已有资源。"
                         status={<AdminStatusBadge label={dirty ? "待保存" : "当前设置"} tone={dirty ? "warning" : "info"} />}
@@ -392,7 +392,7 @@ export default function StorageSettingsPage() {
                 <div id="admin-storage-access" className="admin-settings-anchor">
                     <SettingsSectionCard
                         className="admin-storage-section admin-storage-configuration-section"
-                        icon={draftMode === "local" ? <Server className="size-4" aria-hidden="true" /> : <Cloud className="size-4" aria-hidden="true" />}
+
                         title={draftMode === "local" ? "2. 配置服务器本地访问" : `2. 配置 ${storageProviderLabel(draftMode)} 接入`}
                         description={draftMode === "local" ? "填写浏览器访问本地资源时使用的服务器根地址，然后保存。" : "按顺序填写存储位置、读取出口和服务端访问密钥，然后测试并保存。"}
                         status={

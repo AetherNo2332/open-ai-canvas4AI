@@ -33,6 +33,12 @@ test("搜索和侧栏共用菜单，每个搜索入口都对应已注册后台�
     for (const path of paths) {
         if (path !== "/admin") expect(router).toContain(`path: "${path.slice("/admin/".length)}"`);
     }
-    expect(shell).toContain("visibleNavigationGroups(features).flatMap");
+    const adminRoutes = router.slice(router.indexOf('path: "/admin"'), router.indexOf('{ path: "*"'));
+    const pages = [...adminRoutes.matchAll(/\{ path: "([^"]+)", element: <(?!Navigate)(\w+)/g)].map((match) => `/admin/${match[1]}`);
+    for (const page of pages) {
+        expect(paths.some((path) => page === path || (path !== "/admin" && page.startsWith(`${path}/`)))).toBe(true);
+    }
+    expect(shell).toContain("adminNavigation.flatMap");
+    expect(menu).not.toContain("requireFeature");
     expect(shell).toContain("<AdminGlobalSearch entries={searchEntries} />");
 });

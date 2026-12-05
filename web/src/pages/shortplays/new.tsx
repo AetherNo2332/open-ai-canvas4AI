@@ -48,7 +48,7 @@ export default function ShortplayCreatePage() {
     const canSubmit = name.trim().length > 0 && chapters.some((chapter) => chapter.text.trim().length > 0) && !create.isPending;
 
     return (
-        <WorkspacePage>
+        <WorkspacePage className="studio-flow-page">
             <div className="flex items-center gap-2">
                 <Button type="text" icon={<ArrowLeft />} onClick={() => navigate("/shortplays")}>
                     返回列表
@@ -109,7 +109,7 @@ export default function ShortplayCreatePage() {
                     <Button type="primary" block size="large" loading={create.isPending} disabled={!canSubmit} onClick={() => create.mutate()}>
                         创建短剧
                     </Button>
-                    <div className="text-[11px] leading-5 text-foreground/45">创建时会一次写入作品、域配置与全部分集；画布与资产提取在详情页按需触发。</div>
+                    <div className="text-[11px] leading-5 text-foreground/45">先创建作品和分集，再到详情页整理角色、场景和画布。</div>
                 </aside>
             </div>
         </WorkspacePage>

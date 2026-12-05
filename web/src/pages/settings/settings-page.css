@@ -1,14 +1,226 @@
-/* 设置导航分组：桌面端按「账户与通用 / 创作 / 渠道与存储 / 帮助与反馈」分组，窄屏仍是一行横向滚动。 */
-@media (min-width: 768px) {
-    .settings-nav-group + .settings-nav-group {
-        margin-top: var(--space-3);
+/* Page composition only. Card, Select, Switch and Button retain their library states. */
+.settings-layout {
+    display: grid;
+    grid-template-columns: 208px minmax(0, 1fr);
+    flex: 1;
+    min-height: 0;
+    width: min(var(--product-content-max), calc(100% - 64px));
+    margin: var(--space-6) auto var(--space-8);
+    gap: var(--space-8);
+}
+.settings-sidebar {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    padding-top: var(--space-2);
+}
+.settings-sidebar-heading {
+    padding: 0 var(--space-3) var(--space-5);
+    color: var(--studio-text);
+    font-size: var(--fs-body-lg);
+    font-weight: 600;
+}
+.settings-navigation {
+    overflow: auto;
+    min-height: 0;
+    padding: var(--space-1);
+}
+.settings-navigation-group + .settings-navigation-group {
+    margin-top: var(--space-5);
+}
+.settings-navigation-label {
+    margin: 0 0 var(--space-2);
+    padding-inline: var(--space-3);
+    color: var(--studio-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+}
+.settings-navigation-item[data-slot="button"] {
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    height: auto;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    color: var(--studio-muted);
+    font-weight: 400;
+    text-align: start;
+}
+.settings-navigation-item > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.settings-navigation-item[aria-current="page"] {
+    background: var(--studio-texture);
+    color: var(--studio-text);
+    box-shadow: var(--studio-inset);
+}
+.settings-main {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+}
+.settings-scroll {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-2) var(--space-2) var(--space-6);
+}
+.settings-pane-root {
+    max-width: 900px;
+    min-height: 100%;
+}
+.settings-pane {
+    min-width: 0;
+}
+.settings-pane-header {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-6);
+}
+.settings-pane-header h2 {
+    margin: 0;
+    color: var(--studio-text);
+    font-size: var(--fs-title);
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+}
+.settings-pane-header p {
+    margin: var(--space-2) 0 0;
+    color: var(--studio-muted);
+    font-size: var(--fs-body);
+    line-height: 1.7;
+    max-width: 64ch;
+}
+.settings-preferences {
+    display: grid;
+    gap: var(--space-5);
+}
+.settings-card[data-slot="card"] {
+    --card-spacing: var(--space-5);
+    background: var(--studio-surface);
+    color: var(--studio-text);
+    box-shadow: var(--studio-inset);
+}
+.settings-card .settings-preference-heading {
+    gap: var(--space-2);
+    margin: 0;
+}
+.settings-card [data-slot="card-title"] {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--studio-text);
+    font-size: var(--fs-body);
+    font-weight: 500;
+}
+.settings-card [data-slot="card-title"] > svg {
+    width: var(--space-4);
+    height: var(--space-4);
+    color: var(--studio-muted);
+}
+.settings-card [data-slot="card-description"] {
+    color: var(--studio-muted);
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+}
+.settings-card [data-slot="card-content"] > :first-child {
+    padding-top: 0;
+}
+.settings-card [data-slot="card-content"] > :last-child {
+    padding-bottom: 0;
+}
+.settings-theme-badge[data-slot="badge"] {
+    height: var(--space-7);
+    gap: var(--space-2);
+    padding-inline: var(--space-3);
+    color: var(--studio-muted);
+}
+.settings-language-select {
+    max-width: 240px;
+}
+.settings-language-select [data-slot="select-value"] > span + span {
+    display: none;
+}
+.settings-sound-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+}
+.settings-agent-card {
+    margin-top: var(--space-5);
+}
+.settings-shared-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-4);
+}
+.settings-shared-form .ant-form-item {
+    min-width: 0;
+    margin-bottom: var(--space-4);
+}
+.settings-shared-actions {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+@media (max-width: 767px) {
+    .settings-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        width: calc(100% - 32px);
+        margin-block: var(--space-3) var(--space-4);
+        gap: var(--space-5);
+    }
+    .settings-sidebar {
+        min-width: 0;
+        padding: 0;
+    }
+    .settings-sidebar-heading {
+        display: none;
+    }
+    .settings-navigation {
+        display: flex;
+        gap: var(--space-1);
+    }
+    .settings-navigation-group {
+        display: contents;
+    }
+    .settings-navigation-label {
+        display: none;
+    }
+    .settings-navigation-item[data-slot="button"] {
+        width: auto;
+        flex-shrink: 0;
+    }
+    .settings-navigation-item > span {
+        white-space: nowrap;
+    }
+    .settings-scroll {
+        padding: var(--space-1) var(--space-1) var(--space-5);
+    }
+    .settings-language-select {
+        max-width: 160px;
     }
 }
-
-.settings-nav-group-label {
-    margin: var(--space-2) var(--space-4) var(--space-1);
-    color: var(--user-ink-soft, color-mix(in srgb, var(--foreground) 52%, transparent));
-    font-size: var(--fs-label);
-    font-weight: 500;
-    letter-spacing: var(--ls-caps, 0.04em);
+@media (max-width: 479px) {
+    .settings-card[data-slot="card"] {
+        --card-spacing: var(--space-4);
+    }
+    .settings-shared-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .settings-sound-controls {
+        gap: var(--space-2);
+    }
 }

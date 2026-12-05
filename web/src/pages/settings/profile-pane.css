@@ -38,11 +38,7 @@
     width: 88px;
     height: 88px;
     flex-shrink: 0;
-    border-radius: var(--r-lg);
-    object-fit: cover;
-    object-position: center;
-    background: var(--user-surface);
-    color: var(--user-ink-muted);
+    font-size: var(--fs-display);
 }
 .profile-overview-identity {
     display: flex;
@@ -176,11 +172,10 @@
     width: 104px;
     height: 104px;
     flex-shrink: 0;
-    border-radius: var(--user-radius-control);
+    border-radius: 50%;
     object-fit: cover;
     object-position: center;
-    background: var(--user-surface-muted);
-    color: var(--user-ink-muted);
+    font-size: var(--fs-display);
 }
 .profile-avatar-upload-controls {
     min-width: 0;
@@ -262,10 +257,6 @@
     cursor: wait;
     opacity: 0.65;
 }
-.profile-default-avatar-icon.ant-avatar {
-    color: var(--user-accent);
-    background: var(--user-accent-soft);
-}
 @media (prefers-reduced-motion: reduce) {
     .profile-default-avatar-choice {
         transition: none;
@@ -295,6 +286,7 @@
     .profile-avatar-preview {
         width: 64px;
         height: 64px;
+        font-size: var(--fs-title);
     }
     .profile-security-card {
         padding: var(--space-4);
@@ -308,6 +300,7 @@
     .profile-avatar-dialog-preview {
         width: 72px;
         height: 72px;
+        font-size: var(--fs-title);
     }
     .profile-actions > .ant-btn {
         min-height: 40px;

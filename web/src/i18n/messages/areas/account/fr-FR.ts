@@ -53,6 +53,8 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
             label: "Stockage du compte, {{summary}}",
         },
         checkin: {
+            title: "Bonus quotidien {{brand}}",
+            claimed: "Récupéré aujourd’hui",
             summary: "{{title}}, {{amount}} crédits à récupérer aujourd'hui",
             success: "Pointage réussi, crédits ajoutés",
             failed: "Échec de la récupération",

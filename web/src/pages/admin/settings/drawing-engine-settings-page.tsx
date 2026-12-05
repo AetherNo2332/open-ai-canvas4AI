@@ -1,5 +1,5 @@
 import { App, Button, Input, Skeleton, type InputRef } from "antd";
-import { AlertTriangle, Brush, KeyRound, RefreshCw, RotateCcw, Save, Shapes } from "lucide-react";
+import { AlertTriangle, Brush, RefreshCw, RotateCcw, Save, Shapes } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 
@@ -277,7 +277,6 @@ export default function DrawingEngineSettingsPage() {
                 <div className="admin-drawing-section-grid">
                     <div id="admin-drawing-default-engine" className="admin-settings-anchor">
                         <SettingsSectionCard
-                            icon={<Brush className="size-4" aria-hidden="true" />}
                             title="1. 选择新建绘图默认编辑器"
                             description="仅影响之后新建的绘图，不转换已有节点。"
                             status={<AdminStatusBadge label={drawingEngineLabel(draft.defaultEngine)} tone={selectedEngineAvailable ? "info" : "warning"} />}
@@ -312,12 +311,7 @@ export default function DrawingEngineSettingsPage() {
                     </div>
 
                     <div id="admin-drawing-tldraw-license" className="admin-settings-anchor">
-                        <SettingsSectionCard
-                            icon={<KeyRound className="size-4" aria-hidden="true" />}
-                            title="2. 配置 tldraw 授权（按需）"
-                            description="选择 tldraw 或需要打开已有 tldraw 绘图时配置。"
-                            status={<AdminStatusBadge label={licenseStatus} tone={tldrawAvailable ? "success" : "warning"} />}
-                        >
+                        <SettingsSectionCard title="2. 配置 tldraw 授权（按需）" description="选择 tldraw 或需要打开已有 tldraw 绘图时配置。" status={<AdminStatusBadge label={licenseStatus} tone={tldrawAvailable ? "success" : "warning"} />}>
                             <div className="admin-drawing-license-layout">
                                 <div className="admin-drawing-license-field">
                                     <label htmlFor="admin-tldraw-license-key">tldraw License Key</label>

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { App, Button, Skeleton } from "antd";
-import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRight, Film, History, ImageIcon, MonitorCog, PlugZap, Quote, RadioTower, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Video, Wallet } from "lucide-react";
+import { AdminSegmented, Switch } from "@/pages/admin/ui/controls";
+import { AlertTriangle, ArrowUpRight, RefreshCw } from "lucide-react";
+import { Card } from "@/components/ui/card";
 
 import { Link } from "react-router";
 
@@ -36,7 +37,6 @@ type FeatureRow = {
     /** 前台用户在哪里看到它，让管理员把开关和真实入口对上。 */
     location: string;
     description: string;
-    icon: ReactNode;
     requires?: FeatureRequirement[];
     /** 只在上级开启时才有意义的子开关，渲染在上级下方。 */
     children?: FeatureRow[];
@@ -47,7 +47,6 @@ type FeatureGroup = {
     id: string;
     title: string;
     description: string;
-    icon: ReactNode;
     rows: FeatureRow[];
 };
 
@@ -71,43 +70,37 @@ const featureGroups: FeatureGroup[] = [
     {
         id: "creation",
         title: "创作功能",
-        description: "决定前台侧栏出现哪些创作入口",
-        icon: <MonitorCog className="size-4" aria-hidden="true" />,
+        description: "决定前台顶部分类菜单出现哪些创作入口",
         rows: [
             {
                 key: "shortDramaEnabled",
                 title: "短剧创作",
-                location: "侧栏 · 短剧制作",
+                location: "创作 · 短剧创作",
                 description: "关闭后隐藏入口，已有项目保留。",
-                icon: <Clapperboard className="size-4" aria-hidden="true" />,
             },
             {
                 key: "shortplayEnabled",
                 title: "短剧工作台",
-                location: "侧栏 · 短剧工作台",
+                location: "创作 · 短剧工作台",
                 description: "独立入口：建档、分集、资产与精修画布。关闭后隐藏入口，已有作品保留；与短剧创作互不影响。",
-                icon: <Film className="size-4" aria-hidden="true" />,
             },
             {
                 key: "imageWorkbenchEnabled",
                 title: "图片生成",
-                location: "侧栏 · 图片生成",
+                location: "工具 · 图片生成",
                 description: "电商 Agent 生成商品图也需要开启。关闭后历史作品保留。",
-                icon: <ImageIcon className="size-4" aria-hidden="true" />,
             },
             {
                 key: "videoWorkbenchEnabled",
                 title: "视频生成",
-                location: "侧栏 · 视频生成",
+                location: "工具 · 视频生成",
                 description: "商品视频也需要开启。关闭后历史作品保留。",
-                icon: <Video className="size-4" aria-hidden="true" />,
             },
             {
                 key: "ecommerceEnabled",
                 title: "电商 Agent",
-                location: "侧栏 · 电商 Agent",
+                location: "工具 · 电商 Agent",
                 description: "关闭后隐藏入口且不能新建商品创作，已有项目和作品保留。",
-                icon: <ShoppingBag className="size-4" aria-hidden="true" />,
                 requires: [{ key: "imageWorkbenchEnabled", effect: "用户不能生成商品图" }],
                 link: { to: "/admin/ecommerce/agent", label: "电商 Agent 配置" },
                 children: [
@@ -116,7 +109,6 @@ const featureGroups: FeatureGroup[] = [
                         title: "商品视频",
                         location: "电商 Agent 内",
                         description: "从商品图片制作视频。",
-                        icon: <Clapperboard className="size-4" aria-hidden="true" />,
                         requires: [{ key: "videoWorkbenchEnabled", effect: "商品视频不能生成" }],
                     },
                 ],
@@ -127,30 +119,26 @@ const featureGroups: FeatureGroup[] = [
         id: "tools",
         title: "插件与记录",
         description: "插件调用和创作历史页",
-        icon: <PlugZap className="size-4" aria-hidden="true" />,
         rows: [
             {
                 key: "pluginCenterEnabled",
                 title: "插件中心",
-                location: "侧栏 · 插件",
+                location: "资源 · 插件",
                 description: "关闭后隐藏入口，用户不能调用插件。",
-                icon: <PlugZap className="size-4" aria-hidden="true" />,
                 children: [
                     {
                         key: "systemPluginsVisibleToUsers",
                         title: "系统插件可见",
                         location: "插件中心内",
                         description: "向普通用户展示系统协议插件和管理员上传的插件。",
-                        icon: <ShieldCheck className="size-4" aria-hidden="true" />,
                     },
                 ],
             },
             {
                 key: "taskCenterEnabled",
                 title: "任务中心",
-                location: "侧栏 · 创作历史",
+                location: "历史 · 创作历史",
                 description: "关闭只隐藏记录页，不会停止生成任务。",
-                icon: <History className="size-4" aria-hidden="true" />,
             },
         ],
     },
@@ -158,21 +146,18 @@ const featureGroups: FeatureGroup[] = [
         id: "models",
         title: "模型与计费",
         description: "用户选模型的来源，以及生成是否扣积分",
-        icon: <Wallet className="size-4" aria-hidden="true" />,
         rows: [
             {
                 key: "customChannelsEnabled",
                 title: "自定义渠道",
                 location: "设置 · 渠道",
                 description: "允许用户添加自己的模型渠道和 API Key。",
-                icon: <RadioTower className="size-4" aria-hidden="true" />,
             },
             {
                 key: "creditsEnabled",
                 title: "积分计费",
                 location: "账户菜单 · 积分",
                 description: "关闭后新任务不再扣积分，已有余额和流水保留。",
-                icon: <Coins className="size-4" aria-hidden="true" />,
             },
         ],
     },
@@ -180,14 +165,12 @@ const featureGroups: FeatureGroup[] = [
         id: "assist",
         title: "页面辅助",
         description: "不影响生成能力的页面元素",
-        icon: <SlidersHorizontal className="size-4" aria-hidden="true" />,
         rows: [
             {
                 key: "inspirationSourcesVisible",
                 title: "素材来源署名",
                 location: "创作首页 · 灵感",
                 description: "显示灵感素材的来源说明和来源筛选。",
-                icon: <Quote className="size-4" aria-hidden="true" />,
             },
         ],
     },
@@ -208,10 +191,6 @@ function rowState(features: FeatureAvailability, row: FeatureRow): RowState {
 
 function unmetRequirements(features: FeatureAvailability, row: FeatureRow) {
     return (row.requires || []).filter((requirement) => !features[requirement.key]);
-}
-
-function groupRows(group: FeatureGroup) {
-    return group.rows.flatMap((row) => [row, ...(row.children || [])]);
 }
 
 function rowDomId(key: FeatureKey) {
@@ -319,7 +298,7 @@ export default function FeatureAvailabilityPanel() {
         if (key === "frontendModelsEnabled" && !enabled) {
             modal.confirm({
                 title: "关闭前台模型功能？",
-                content: "关闭后用户将直接使用系统渠道中配置的模型。已有前台模型配置会保留，后台侧栏不再显示该入口，仍可从本页“配置前台模型”继续编辑；重新开启后即可继续使用。",
+                content: "关闭后用户将直接使用系统渠道中配置的模型。已有前台模型配置会保留，仍可从后台“前台模型”或本页“配置前台模型”继续编辑；重新开启后即可继续使用。",
                 okText: "确认关闭",
                 cancelText: "取消",
                 okButtonProps: { danger: true },
@@ -337,9 +316,9 @@ export default function FeatureAvailabilityPanel() {
                     <Skeleton active title={{ width: 180 }} paragraph={false} />
                 </div>
                 {Array.from({ length: 3 }).map((_, index) => (
-                    <div key={index} className="afp-group is-loading">
+                    <Card key={index} className="afp-list is-loading">
                         <Skeleton active title={{ width: 120 }} paragraph={{ rows: 3 }} />
-                    </div>
+                    </Card>
                 ))}
             </div>
         );
@@ -389,34 +368,28 @@ export default function FeatureAvailabilityPanel() {
                 </div>
             ) : null}
 
-            {featureGroups.map((group) => {
-                const rows = groupRows(group);
-                const enabled = rows.filter((row) => draftFeatures[row.key] && rowState(draftFeatures, row) !== "blocked").length;
-                return (
-                    <section key={group.id} className="afp-group" aria-labelledby={`afp-group-${group.id}`}>
-                        <header className="afp-group-header">
-                            <span className="afp-group-icon">{group.icon}</span>
-                            <div className="afp-group-copy">
-                                <h2 id={`afp-group-${group.id}`}>{group.title}</h2>
-                                <p>{group.description}</p>
-                            </div>
-                            <AdminStatusBadge label={`${enabled} / ${rows.length} 已开放`} tone={enabled === rows.length ? "success" : "neutral"} />
-                        </header>
-                        <div className="afp-list">
-                            {group.id === "models" ? <ModelSourceRow draft={draftFeatures} saving={saving} onChange={requestFeatureChange} /> : null}
-                            {group.rows.map((row) => (
-                                <div key={row.key} className="afp-tree">
-                                    <FeatureRowView row={row} draft={draftFeatures} savingKey={savingKey} onChange={requestFeatureChange} />
-                                    {row.children?.map((child) => (
-                                        <FeatureRowView key={child.key} row={child} draft={draftFeatures} savingKey={savingKey} onChange={requestFeatureChange} nested />
-                                    ))}
-                                </div>
-                            ))}
-                            {group.id === "assist" ? <InspirationFeedRow /> : null}
+            {featureGroups.map((group) => (
+                <section key={group.id} className="afp-group" aria-labelledby={`afp-group-${group.id}`}>
+                    <header className="afp-group-header">
+                        <div className="afp-group-copy">
+                            <h2 id={`afp-group-${group.id}`}>{group.title}</h2>
+                            <p>{group.description}</p>
                         </div>
-                    </section>
-                );
-            })}
+                    </header>
+                    <Card className="afp-list">
+                        {group.id === "models" ? <ModelSourceRow draft={draftFeatures} saving={saving} onChange={requestFeatureChange} /> : null}
+                        {group.rows.map((row) => (
+                            <div key={row.key} className="afp-tree">
+                                <FeatureRowView row={row} draft={draftFeatures} savingKey={savingKey} onChange={requestFeatureChange} />
+                                {row.children?.map((child) => (
+                                    <FeatureRowView key={child.key} row={child} draft={draftFeatures} savingKey={savingKey} onChange={requestFeatureChange} nested />
+                                ))}
+                            </div>
+                        ))}
+                        {group.id === "assist" ? <InspirationFeedRow /> : null}
+                    </Card>
+                </section>
+            ))}
         </div>
     );
 }
@@ -426,22 +399,11 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
     const parentKey = parentByKey.get(row.key);
     const parentTitle = parentKey ? featureByKey.get(parentKey)?.title : "";
     const missing = state === "partial" ? unmetRequirements(draft, row) : [];
-    const badge =
-        state === "on" ? (
-            <AdminStatusBadge label="已开放" tone="success" />
-        ) : state === "partial" ? (
-            <AdminStatusBadge label="缺少依赖" tone="warning" />
-        ) : state === "blocked" ? (
-            <AdminStatusBadge label={`需先开启${parentTitle}`} tone="neutral" />
-        ) : (
-            <AdminStatusBadge label="已关闭" tone="neutral" />
-        );
+    const badge = state === "partial" ? <AdminStatusBadge label="缺少依赖" tone="warning" /> : state === "blocked" ? <AdminStatusBadge label={`需先开启${parentTitle}`} tone="neutral" /> : null;
 
     return (
         <article id={rowDomId(row.key)} className={cn("afp-row", nested && "is-nested", state === "off" && "is-off", state === "blocked" && "is-blocked")}>
             <div className="afp-row-main">
-                {nested ? <CornerDownRight className="afp-row-branch size-4" aria-hidden="true" /> : null}
-                <span className="afp-row-icon">{row.icon}</span>
                 <div className="afp-row-copy">
                     <div className="afp-row-title">
                         <strong>{row.title}</strong>
@@ -486,15 +448,12 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
 
 function ModelSourceRow({ draft, saving, onChange }: { draft: FeatureAvailability; saving: boolean; onChange: (key: FeatureKey, enabled: boolean) => void }) {
     const options = [
-        { value: false, label: "系统渠道" },
-        { value: true, label: "前台模型目录" },
+        { value: "channels", label: "系统渠道" },
+        { value: "catalog", label: "前台模型目录" },
     ];
     return (
         <article id={rowDomId("frontendModelsEnabled")} className="afp-row">
             <div className="afp-row-main">
-                <span className="afp-row-icon">
-                    <Boxes className="size-4" aria-hidden="true" />
-                </span>
                 <div className="afp-row-copy">
                     <div className="afp-row-title">
                         <strong>模型来源</strong>
@@ -510,21 +469,7 @@ function ModelSourceRow({ draft, saving, onChange }: { draft: FeatureAvailabilit
                 </div>
             </div>
             <div className="afp-row-control">
-                <div className="afp-source" role="radiogroup" aria-label="选择用户模型来源">
-                    {options.map((option) => (
-                        <button
-                            key={option.label}
-                            type="button"
-                            role="radio"
-                            aria-checked={draft.frontendModelsEnabled === option.value}
-                            disabled={saving}
-                            className={cn(draft.frontendModelsEnabled === option.value && "is-selected")}
-                            onClick={() => onChange("frontendModelsEnabled", option.value)}
-                        >
-                            {option.label}
-                        </button>
-                    ))}
-                </div>
+                <AdminSegmented value={draft.frontendModelsEnabled ? "catalog" : "channels"} options={options} disabled={saving} ariaLabel="选择用户模型来源" onChange={(value) => onChange("frontendModelsEnabled", value === "catalog")} />
             </div>
         </article>
     );

@@ -1,0 +1,118 @@
+@import "./studio-primitives.css";
+
+/* Product primitives and their semantic adapters. Canvas and admin keep their
+   own theme scopes; body receives this scope for portalled product controls. */
+:root .app-user-workspace.app-product-workspace,
+:root body.app-user-overlays.app-product-overlays {
+    color-scheme: dark;
+    --font-sans: var(--studio-font-sans);
+    --background: var(--studio-page);
+    --foreground: var(--studio-text);
+    --primary: var(--studio-text);
+    --primary-foreground: #09090b;
+    --surface: var(--studio-surface);
+    --surface-1: var(--studio-raised);
+    --card: var(--studio-surface);
+    --card-foreground: var(--studio-text);
+    --popover: var(--studio-raised);
+    --popover-foreground: var(--studio-text);
+    --accent: #202023;
+    --accent-foreground: var(--studio-text);
+    --muted: #18181b;
+    --muted-foreground: var(--studio-muted);
+    --border: var(--studio-line);
+    --input: var(--studio-line);
+    --user-page-bg: var(--studio-page);
+    --user-surface: var(--studio-surface);
+    --user-surface-raised: var(--studio-raised);
+    --user-surface-muted: #18181b;
+    --user-surface-hover: #202023;
+    --user-border: var(--studio-line);
+    --user-border-strong: var(--studio-line-hover);
+    --user-ink: var(--studio-text);
+    --button-secondary-bg: var(--studio-texture);
+    --button-secondary-hover-bg: var(--studio-texture-hover);
+    --button-secondary-active-bg: var(--studio-raised);
+    --button-secondary-fg: #e4e4e7;
+    --button-secondary-border: var(--studio-line);
+    --button-secondary-hover-border: var(--studio-line-hover);
+    --button-secondary-shadow: var(--studio-inset);
+    --unified-input-surface: var(--studio-texture);
+    --unified-input-surface-hover: var(--studio-texture-hover);
+    --unified-input-surface-focus: var(--studio-texture);
+    --unified-input-border: var(--studio-line);
+    --unified-input-hover-border: var(--studio-line-hover);
+    --unified-input-shadow: var(--studio-inset);
+    font-family: var(--studio-font-sans);
+    font-optical-sizing: auto;
+    font-synthesis: none;
+}
+
+.app-product-workspace [data-slot="select-trigger"] {
+    border-color: var(--unified-input-border);
+    background: var(--unified-input-surface);
+    box-shadow: var(--unified-input-shadow);
+}
+.app-product-workspace [data-slot="select-trigger"]:hover {
+    border-color: var(--unified-input-hover-border);
+    background: var(--unified-input-surface-hover);
+}
+
+.app-product-workspace :where(button, input, textarea, select),
+body.app-product-overlays :where(.ant-modal, .ant-drawer, .ant-select-dropdown, .ant-dropdown, .canvas-agent-panel) {
+    font-family: var(--studio-font-sans);
+}
+
+/* AppModal/AppDrawer retain AntD's focus trap, portals and lifecycle. */
+body.app-product-overlays .studio-modal .ant-modal-container {
+    border: 1px solid var(--studio-line);
+    background: var(--studio-raised);
+    box-shadow: var(--studio-inset), var(--studio-overlay-shadow);
+}
+
+body.app-product-overlays .studio-drawer .ant-drawer-content {
+    border-inline-start: 1px solid var(--studio-line);
+    background: var(--studio-raised);
+    box-shadow: var(--studio-overlay-shadow);
+}
+
+/* Bridge the installed shadcn variants to the same material as AntD. */
+.app-product-workspace [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]) {
+    border-color: var(--button-secondary-border);
+    background: var(--button-secondary-bg);
+    color: var(--button-secondary-fg);
+    box-shadow: var(--button-secondary-shadow);
+}
+.app-product-workspace [data-slot="button"]:is([data-variant="outline"], [data-variant="secondary"]):hover {
+    border-color: var(--button-secondary-hover-border);
+    background: var(--button-secondary-hover-bg);
+}
+
+/* Opt-in material for the existing Cult UI buttons, shared with the homepage. */
+.app-product-workspace .studio-texture,
+body.app-product-overlays .studio-texture {
+    --texture-top: var(--studio-texture-top);
+    --texture-bottom: var(--studio-texture-bottom);
+    background-color: var(--studio-line);
+}
+.app-product-workspace .studio-texture:hover,
+body.app-product-overlays .studio-texture:hover {
+    --texture-top: var(--studio-texture-hover-top);
+    --texture-bottom: var(--studio-texture-hover-bottom);
+}
+.app-product-workspace .studio-texture[aria-pressed="true"],
+body.app-product-overlays .studio-texture[aria-pressed="true"] {
+    --texture-top: #232326;
+    --texture-bottom: #161618;
+    background-color: var(--studio-line-hover);
+}
+.app-product-workspace .studio-texture:active,
+body.app-product-overlays .studio-texture:active {
+    --texture-top: var(--studio-texture-bottom);
+    --texture-bottom: var(--studio-texture-hover-bottom);
+}
+.app-product-workspace .studio-texture > span,
+body.app-product-overlays .studio-texture > span {
+    color: inherit;
+    background-image: linear-gradient(to bottom, var(--texture-top), var(--texture-bottom));
+}

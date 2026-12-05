@@ -3,13 +3,19 @@
 @layer utilities {
     .workspace-quiet-popup.ant-select-dropdown,
     .workspace-quiet-popup .ant-dropdown-menu,
-    .workspace-quiet-popup .ant-popover-container,
-    .workspace-account-popover .ant-popover-container {
+    .workspace-quiet-popup .ant-popover-container {
         border: 0 !important;
         border-radius: var(--user-radius-card) !important;
         background: var(--user-surface-raised) !important;
         background-image: none !important;
         box-shadow: none !important;
+    }
+
+    .workspace-account-popover .ant-popover-container {
+        border: 1px solid var(--user-border) !important;
+        border-radius: 10px !important;
+        background: var(--user-surface-raised) !important;
+        box-shadow: var(--studio-overlay-shadow) !important;
     }
 
     .workspace-quiet-popup.ant-select-dropdown,

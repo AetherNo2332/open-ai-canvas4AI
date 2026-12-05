@@ -51,6 +51,8 @@ export const zhCN = {
             label: "账号容量，{{summary}}",
         },
         checkin: {
+            title: "{{brand}}加油站",
+            claimed: "今日已领取",
             summary: "{{title}}，今日可领 {{amount}} 积分",
             success: "签到成功，积分已到账",
             failed: "领取失败",

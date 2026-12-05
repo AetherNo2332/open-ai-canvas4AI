@@ -154,7 +154,8 @@ describe("site appearance and editable skin library", () => {
         expect(editorSource).toContain("danger");
         expect(editorSource).toContain('<div className="admin-skin-color-field">');
         expect(editorSource).not.toContain('<label className="admin-skin-color-field">');
-        expect(editorSource).toContain("后台菜单");
+        expect(editorSource).toContain("画布菜单");
+        expect(pageSource).toContain("用户工作台与管理后台使用固定深色外观");
         expect(globalStyles).toContain("--control-switch-checked-bg: #16a34a");
         expect(globalStyles).toContain("--plugin-switch-checked-bg: var(--control-switch-checked-bg)");
         expect(globalStyles).toContain("--ant-tooltip-arrow-background-color: var(--popover) !important");
@@ -162,7 +163,7 @@ describe("site appearance and editable skin library", () => {
         expect(globalStyles).toContain(":where(.ant-tooltip-container, .ant-tooltip-inner)");
         expect(globalStyles).toContain("color: var(--popover-foreground) !important");
         expect(adminStyles).toContain("var(--admin-status-warning)");
-        expect(adminStyles).toContain("border-radius: var(--menu-radius);");
+        expect(adminStyles).not.toContain(".admin-shell .app-workspace-nav-link");
     });
 });
 

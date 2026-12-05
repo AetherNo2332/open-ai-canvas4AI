@@ -53,6 +53,8 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
             label: "계정 용량, {{summary}}",
         },
         checkin: {
+            title: "{{brand}} 일일 보상",
+            claimed: "오늘 수령 완료",
             summary: "{{title}}, 오늘 {{amount}} 크레딧 받기 가능",
             success: "출석 체크 완료. 크레딧이 지급되었습니다",
             failed: "받기 실패",

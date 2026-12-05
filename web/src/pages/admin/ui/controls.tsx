@@ -123,14 +123,25 @@ export function AdminSegmented<V extends string = string>({
     options,
     ariaLabel,
     className,
+    disabled,
 }: {
     value?: V;
     onChange?: (value: V) => void;
     options: Array<{ value: V; label?: ReactNode; icon?: ReactNode; disabled?: boolean }>;
     ariaLabel?: string;
     className?: string;
+    disabled?: boolean;
 }) {
-    return <Segmented className={cn("admin-segmented", className)} value={value} options={options.map((option) => ({ ...option, label: option.label ?? option.value }))} onChange={(next) => onChange?.(String(next) as V)} aria-label={ariaLabel} />;
+    return (
+        <Segmented
+            className={cn("admin-segmented", className)}
+            disabled={disabled}
+            value={value}
+            options={options.map((option) => ({ ...option, label: option.label ?? option.value }))}
+            onChange={(next) => onChange?.(String(next) as V)}
+            aria-label={ariaLabel}
+        />
+    );
 }
 
 export function SegmentedControl<V extends string = string>(props: Parameters<typeof AdminSegmented<V>>[0]) {

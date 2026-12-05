@@ -6213,14 +6213,6 @@
         min-height: 0;
     }
 
-    .settings-library-frame {
-        overflow: hidden;
-        border-radius: 0;
-        border: 0;
-        background: transparent;
-        padding: 0;
-    }
-
     /* 设置页：导航是稳定区域，内容使用连续 section，不再用卡片套卡片表达层级。 */
     .settings-page .settings-topbar {
         display: flex;
@@ -6232,25 +6224,6 @@
         background: transparent;
     }
 
-    .settings-nav-panel {
-        background: color-mix(in srgb, var(--foreground) 1.5%, transparent);
-    }
-
-    .settings-nav-item {
-        position: relative;
-    }
-
-    .settings-nav-item.is-active {
-        background: var(--workspace-accent-soft);
-        color: var(--foreground);
-    }
-
-    .settings-pane-root {
-        min-height: 100%;
-    }
-    .settings-pane {
-        min-width: 0;
-    }
     .settings-section {
         min-width: 0;
     }
@@ -6284,25 +6257,6 @@
     .settings-channel-status.is-warning {
         color: color-mix(in srgb, var(--palette-status-warning) 78%, var(--foreground));
     }
-    .settings-preference-block + .settings-preference-block {
-        margin-top: var(--space-5);
-    }
-    .settings-preference-heading {
-        margin-bottom: var(--space-5);
-    }
-    .settings-preference-heading h3 {
-        margin: 0;
-        color: color-mix(in srgb, var(--foreground) 62%, transparent);
-        font-size: 13px;
-        font-weight: 600;
-    }
-    .settings-preference-heading p {
-        margin: 8px 0 0;
-        color: color-mix(in srgb, var(--foreground) 52%, transparent);
-        font-size: var(--fs-caption);
-        line-height: 1.6;
-    }
-
     .workflow-workspace-tabs {
         display: flex;
         justify-content: center;
@@ -6969,30 +6923,6 @@
         margin-top: var(--space-2);
     }
 
-    .settings-pane-header {
-        display: flex;
-        min-width: 0;
-        flex-wrap: wrap;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 8px 16px;
-        margin-bottom: 20px;
-    }
-
-    .settings-pane-header h2 {
-        margin: 0;
-        font-size: var(--fs-body-lg);
-        font-weight: 600;
-        letter-spacing: 0;
-    }
-
-    .settings-pane-header p {
-        margin: 4px 0 0;
-        color: color-mix(in srgb, var(--foreground) 48%, transparent);
-        font-size: var(--fs-caption);
-        line-height: 1.6;
-    }
-
     .settings-field-group-label {
         display: flex;
         align-items: center;
@@ -7044,17 +6974,17 @@
         border-radius: var(--r-md) !important;
     }
 
-    .settings-page :where(.ant-input, .ant-input-affix-wrapper, .ant-select-selector) {
+    .settings-page :where(.ant-select-selector) {
         border-color: color-mix(in srgb, var(--foreground) 14%, transparent) !important;
         background: color-mix(in srgb, var(--foreground) 2.5%, transparent) !important;
         box-shadow: none !important;
     }
 
-    .settings-page :where(.ant-input:hover, .ant-input-affix-wrapper:hover, .ant-select-selector:hover) {
+    .settings-page :where(.ant-select-selector:hover) {
         border-color: color-mix(in srgb, var(--foreground) 24%, transparent) !important;
     }
 
-    .settings-page :where(.ant-input:focus, .ant-input-affix-wrapper-focused, .ant-select-focused .ant-select-selector) {
+    .settings-page :where(.ant-select-focused .ant-select-selector) {
         border-color: color-mix(in srgb, var(--workspace-accent) 46%, transparent) !important;
         box-shadow: none !important;
     }
@@ -25008,83 +24938,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     height: min(88vh, 820px);
     min-height: min(590px, 88vh);
     color: var(--user-ink);
-}
-
-/* 流光背景：两层多色光斑朝相反方向漂移，叠加后颜色持续流动；只动 transform。
-   底层挂在 .ant-modal-container::before，上层挂在 shell::before，遮罩在 shell::after。 */
-.workspace-wallet-modal .ant-modal-container {
-    position: relative;
-    isolation: isolate;
-}
-
-.workspace-wallet-modal .ant-modal-container::before,
-.workspace-wallet-shell::before {
-    position: absolute;
-    inset: -35%;
-    pointer-events: none;
-    content: "";
-    will-change: transform;
-}
-
-.workspace-wallet-modal .ant-modal-container::before {
-    z-index: 0;
-    background: radial-gradient(22% 26% at 25% 25%, rgba(124, 92, 255, 0.55), transparent 70%), radial-gradient(20% 24% at 72% 30%, rgba(56, 189, 248, 0.45), transparent 70%), radial-gradient(22% 24% at 60% 72%, rgba(236, 72, 153, 0.38), transparent 70%);
-    filter: blur(56px);
-    animation: workspace-wallet-aurora-a 14s ease-in-out infinite alternate;
-}
-
-.workspace-wallet-shell::before {
-    z-index: -1;
-    background: radial-gradient(20% 24% at 75% 20%, rgba(168, 85, 247, 0.42), transparent 70%), radial-gradient(18% 22% at 30% 70%, rgba(34, 211, 238, 0.36), transparent 70%), radial-gradient(18% 20% at 82% 78%, rgba(251, 191, 36, 0.28), transparent 70%);
-    filter: blur(64px);
-    mix-blend-mode: screen;
-    animation: workspace-wallet-aurora-b 19s ease-in-out infinite alternate;
-}
-
-/* 遮罩只压住下半部分，保证商品文字可读；上半部分保留流光。 */
-.workspace-wallet-shell::after {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    background: linear-gradient(180deg, transparent 0%, transparent 34%, color-mix(in srgb, var(--user-page-bg) 42%, transparent) 62%, color-mix(in srgb, var(--user-page-bg) 62%, transparent) 100%);
-    pointer-events: none;
-    content: "";
-}
-
-.workspace-wallet-shell {
-    z-index: 1;
-}
-
-@keyframes workspace-wallet-aurora-a {
-    0% {
-        transform: translate3d(-10%, -6%, 0) rotate(0deg) scale(1);
-    }
-    50% {
-        transform: translate3d(8%, 6%, 0) rotate(25deg) scale(1.12);
-    }
-    100% {
-        transform: translate3d(12%, -8%, 0) rotate(50deg) scale(1.04);
-    }
-}
-
-@keyframes workspace-wallet-aurora-b {
-    0% {
-        transform: translate3d(10%, 8%, 0) rotate(0deg) scale(1.08);
-    }
-    50% {
-        transform: translate3d(-8%, -4%, 0) rotate(-30deg) scale(1);
-    }
-    100% {
-        transform: translate3d(-12%, 8%, 0) rotate(-55deg) scale(1.14);
-    }
-}
-
-/* 系统开启“减少动态效果”时保持静止的配色。 */
-@media (prefers-reduced-motion: reduce) {
-    .workspace-wallet-modal .ant-modal-container::before,
-    .workspace-wallet-shell::before {
-        animation: none;
-    }
+    background: var(--user-surface-raised);
 }
 
 .workspace-wallet-header {
@@ -25869,55 +25723,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     background: #eeeeef;
 }
 
-/* Top-right account menu uses the same vertical rhythm as the sidebar menu. */
-.workspace-topbar-account-menu {
-    width: 248px;
-    padding: 16px;
-}
-
-.workspace-topbar-account-summary {
-    display: flex;
-    min-height: 48px;
-    align-items: center;
-    gap: 12px;
-    padding-bottom: 12px;
-}
-
-.workspace-topbar-account-summary > div {
-    min-width: 0;
-    flex: 1;
-}
-
-.workspace-topbar-account-name {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 8px;
-    color: var(--user-ink);
-    font-size: 14px;
-    font-weight: 600;
-}
-
-.workspace-topbar-account-name > span:first-child {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.workspace-topbar-account-section {
-    padding: var(--space-2) var(--space-3) var(--space-1);
-}
-
-.workspace-topbar-account-theme {
-    display: flex;
-    height: 40px;
-    align-items: center;
-    padding: 0 var(--space-5);
-    border-radius: 8px;
-    color: var(--user-ink-muted);
-}
-
 /* Shared library pages: a quiet grey canvas, white surfaces, and unambiguous controls. */
 .app-user-workspace .library-page > div {
     width: min(1180px, calc(100% - 48px));
@@ -26320,76 +26125,19 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     color: var(--user-ink);
 }
 
-.app-user-workspace.settings-page .settings-library-frame {
-    width: min(1680px, calc(100% - 64px));
-    margin: 20px auto 32px;
-    border: 1px solid var(--user-border);
-    border-radius: 16px;
-    background: var(--user-surface);
-    box-shadow:
-        0 1px 2px color-mix(in srgb, rgba(25, 25, 30, 0.035) 50%, transparent),
-        0 8px 24px rgba(25, 25, 30, 0.035);
-}
-
-.app-user-workspace.settings-page .settings-nav-panel {
-    border-right: 1px solid var(--user-border);
-    background: var(--user-surface-muted);
-}
-
-.app-user-workspace.settings-page .settings-nav-item {
-    margin: 4px 8px;
-    border-radius: 8px;
-    color: #6b6b73;
-}
-
-.app-user-workspace.settings-page .settings-nav-item.is-active {
-    background: #ecebff;
-    color: #5148c2;
-}
-
-.app-user-workspace.settings-page .settings-content {
-    background: var(--user-surface);
-}
-
-.app-user-workspace.settings-page .settings-pane-header h2 {
-    color: var(--user-ink);
-}
-
-.app-user-workspace.settings-page .settings-pane-header p,
 .app-user-workspace.settings-page .settings-field-group-label {
     color: var(--user-ink-muted);
 }
 
-.app-user-workspace.settings-page .settings-channel,
-.app-user-workspace.settings-page .settings-preference-block {
+.app-user-workspace.settings-page .settings-channel {
     border: 1px solid var(--user-border);
     border-radius: 12px;
     background: var(--user-surface);
 }
 
-.app-user-workspace.settings-page .settings-preference-block {
-    padding: 20px 20px 12px;
-}
-
-.app-user-workspace.settings-page .settings-preference-heading h3 {
-    color: var(--user-ink-muted);
-}
-
-.app-user-workspace.settings-page .settings-preference-heading p {
-    color: var(--user-ink-muted);
-}
-
 @media (max-width: 720px) {
-    .app-user-workspace.settings-page .settings-library-frame {
-        width: calc(100% - 24px);
-        margin-bottom: 16px;
-    }
     .app-user-workspace.settings-page .settings-topbar {
         padding-inline: 16px;
-    }
-    .app-user-workspace.settings-page .settings-nav-panel {
-        border-right: 0;
-        border-bottom: 1px solid var(--user-border);
     }
 }
 
@@ -26713,16 +26461,17 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     margin: 0 !important;
 }
 .app-user-workspace .creation-composer-shell {
+    --radius: 16px;
+    --card: var(--studio-texture-top, var(--user-surface));
+    --secondary: var(--studio-texture-bottom, var(--user-surface));
     width: 100%;
     overflow: hidden;
     border-radius: 16px;
-    background: transparent;
-    box-shadow: 0 6px 16px color-mix(in srgb, var(--user-ink) 8%, transparent);
+    background: var(--studio-texture-bottom, var(--user-surface));
+    box-shadow: none;
 }
 .dark .app-user-workspace .creation-composer-shell {
-    box-shadow:
-        0 1px 2px color-mix(in srgb, rgba(0, 0, 0, 0.28) 50%, transparent),
-        0 6px 16px rgba(0, 0, 0, 0.28);
+    box-shadow: none;
 }
 .app-user-workspace .creation-chat-composer {
     position: relative;
@@ -26730,7 +26479,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     overflow: hidden;
     border: 0 !important;
     border-radius: 16px !important;
-    background: var(--user-surface) !important;
+    background: transparent !important;
     box-shadow: none !important;
     transition:
         box-shadow var(--user-motion),
@@ -27138,19 +26887,16 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 
 /* Shared library surfaces: no dark-mode geometry fork, only token changes. */
 .app-user-workspace .library-page > div,
-.app-user-workspace .settings-library-frame,
 .app-user-workspace .assets-library-page .canvas-library-frame,
 .app-user-workspace .project-library-card,
 .app-user-workspace .skill-library-card {
     color: var(--user-ink) !important;
 }
-.app-user-workspace .settings-library-frame,
 .app-user-workspace .assets-library-page .canvas-library-frame {
     border-color: var(--user-border) !important;
     background: var(--user-surface) !important;
     box-shadow: var(--user-shadow-card) !important;
 }
-.dark .app-user-workspace .settings-library-frame,
 .dark .app-user-workspace .assets-library-page .canvas-library-frame {
     background: var(--user-surface) !important;
 }
@@ -27255,7 +27001,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .app-user-workspace .library-page,
 .app-user-workspace .library-page > div,
 .app-user-workspace .settings-page,
-.app-user-workspace .settings-page .settings-content,
 .app-user-workspace .assets-library-page,
 .app-user-workspace .project-library-page {
     color: var(--user-ink) !important;
@@ -27263,10 +27008,7 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
 .app-user-workspace .project-library-card,
 .app-user-workspace .skill-library-card,
 .app-user-workspace .assets-library-page .canvas-library-frame,
-.app-user-workspace .settings-library-frame,
-.app-user-workspace .settings-nav-panel,
-.app-user-workspace .settings-channel,
-.app-user-workspace .settings-preference-block {
+.app-user-workspace .settings-channel {
     background: var(--user-surface) !important;
     border-color: var(--user-border) !important;
     color: var(--user-ink) !important;
@@ -27280,14 +27022,9 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     border-color: var(--user-border-strong) !important;
     box-shadow: var(--user-shadow-hover) !important;
 }
-.app-user-workspace .settings-nav-item {
-    color: var(--user-ink-muted) !important;
-}
-.app-user-workspace .settings-nav-item.is-active {
-    background: var(--user-accent-soft) !important;
-    color: var(--user-accent) !important;
-}
-.app-user-workspace :where(.ant-input, .ant-input-affix-wrapper, .ant-select-selector, .ant-picker, .ant-input-number) {
+/* Product text fields belong to unified-inputs.css; the editor keeps its adapter. */
+.app-user-workspace :where(.ant-select-selector, .ant-picker),
+.app-user-workspace:not(.app-product-workspace) :where(.ant-input, .ant-input-affix-wrapper, .ant-input-number) {
     border-color: var(--user-border) !important;
     background: var(--user-surface) !important;
     color: var(--user-ink) !important;
@@ -27301,10 +27038,12 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
     border: 0 !important;
     box-shadow: none !important;
 }
-.app-user-workspace :where(.ant-input:hover, .ant-input-affix-wrapper:hover, .ant-select-selector:hover, .ant-picker:hover) {
+.app-user-workspace :where(.ant-select-selector:hover, .ant-picker:hover),
+.app-user-workspace:not(.app-product-workspace) :where(.ant-input:hover, .ant-input-affix-wrapper:hover) {
     border-color: var(--user-border-strong) !important;
 }
-.app-user-workspace :where(.ant-input:focus, .ant-input-affix-wrapper-focused, .ant-select-focused .ant-select-selector, .ant-picker-focused) {
+.app-user-workspace :where(.ant-select-focused .ant-select-selector, .ant-picker-focused),
+.app-user-workspace:not(.app-product-workspace) :where(.ant-input:focus, .ant-input-affix-wrapper-focused) {
     border-color: var(--user-border-strong) !important;
     box-shadow: none !important;
 }

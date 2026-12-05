@@ -14,7 +14,7 @@
     min-height: 0;
     flex-direction: column;
     overflow: hidden;
-    border: 0;
+    border: 1px solid var(--admin-border);
     border-radius: var(--admin-radius-lg);
     background: var(--admin-surface);
 }
@@ -425,7 +425,7 @@
 @media (max-width: 900px) {
     .admin-channel-workspace {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(480px, 1fr);
+        grid-template-rows: minmax(300px, auto) minmax(480px, 1fr);
         overflow-y: auto;
     }
 

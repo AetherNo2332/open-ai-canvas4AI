@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button } from "antd";
-import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { RelativeTime } from "@/components/ui/product/relative-time";
@@ -60,9 +60,6 @@ export function InspirationFeedRow() {
     return (
         <article id="admin-feature-inspirationFeed" className={`afp-row${enabled ? "" : " is-off"}`}>
             <div className="afp-row-main">
-                <span className="afp-row-icon">
-                    <Sparkles className="size-4" aria-hidden="true" />
-                </span>
                 <div className="afp-row-copy">
                     <div className="afp-row-title">
                         <strong>灵感上新</strong>

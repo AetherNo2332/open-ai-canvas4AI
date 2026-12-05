@@ -1,5 +1,17 @@
 /* Shared product components. Page files own composition; these rules own material,
    control geometry and interaction. Spatial canvas and admin layouts stay isolated. */
+.app-product-workspace .studio-flow-page > div {
+    width: min(var(--product-content-max), calc(100% - 64px));
+    margin-inline: auto;
+    padding: 24px 0 48px;
+}
+@media (max-width: 640px) {
+    .app-product-workspace .studio-flow-page > div {
+        width: calc(100% - 32px);
+        padding-block: 16px 32px;
+    }
+}
+
 .app-user-workspace .studio-collection-page > div {
     width: min(var(--product-content-max), calc(100% - 64px));
     margin-inline: auto;

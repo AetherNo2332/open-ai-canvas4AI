@@ -23,8 +23,6 @@ type SystemAnnouncementCenterProps = {
     style?: CSSProperties;
     showLabel?: boolean;
     labelClassName?: string;
-    /** 兼容旧调用：入口按钮已统一为只变色、不位移不缩放（docs/ui-design-system.md §3.0）。 */
-    staticMotion?: boolean;
     autoOpen?: boolean;
 };
 

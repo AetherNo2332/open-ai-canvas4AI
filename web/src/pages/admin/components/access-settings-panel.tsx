@@ -1,6 +1,6 @@
 import { App, Button, Form, Input, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, Mail, MailCheck, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UserPlus, UsersRound } from "lucide-react";
+import { AlertTriangle, AppWindow, BadgeCheck, Check, ChevronDown, FileText, Globe2, KeyRound, LockKeyhole, Mail, MailCheck, PanelsTopLeft, RefreshCw, RotateCcw, Save, ShieldCheck, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "react-router";
 
@@ -375,7 +375,7 @@ export default function AccessSettingsPanel() {
             <div id="admin-access-registration" className="admin-settings-anchor">
                 <SettingsSectionCard
                     className="admin-access-section admin-access-registration-section"
-                    icon={<UserPlus className="size-4" aria-hidden="true" />}
+
                     title="1. 是否允许创建新账号"
                     description="先决定是否开放注册。关闭后已有账号仍可登录，已有数据不会删除。"
                     status={<AdminStatusBadge label={registration.enabled ? "已开放" : "已关闭"} tone={registration.enabled ? "success" : "neutral"} />}
@@ -438,7 +438,7 @@ export default function AccessSettingsPanel() {
             <div id="admin-access-linuxdo" className="admin-settings-anchor">
                 <SettingsSectionCard
                     className="admin-access-section admin-access-linuxdo-section"
-                    icon={<KeyRound className="size-4" aria-hidden="true" />}
+
                     title="2. 是否开放 Linux.do 登录"
                     description="先决定是否在登录与注册页展示 Linux.do。开启后再填写 OAuth 接入信息。"
                     status={<AdminStatusBadge label={draftLinuxDOEnabled ? (dirty ? "待启用" : "运行中") : dirty && linuxdo.enabled ? "待停用" : "未启用"} tone={dirty ? "warning" : draftLinuxDOEnabled ? "success" : "neutral"} />}
@@ -572,7 +572,7 @@ export default function AccessSettingsPanel() {
             <div id="admin-access-agreement" className="admin-settings-anchor">
                 <SettingsSectionCard
                     className="admin-access-section admin-access-agreement-section"
-                    icon={<FileText className="size-4" aria-hidden="true" />}
+
                     title="3. 服务协议名称与条款"
                     description="注册页勾选框与弹窗展示的内容。协议名称留空时自动跟随品牌名生成，条款留空时注册页给出待补充提示。"
                     status={<AdminStatusBadge label={agreementDirty ? "待保存" : agreementContent.trim() ? "已自定义" : "待补充"} tone={agreementDirty ? "warning" : agreementContent.trim() ? "success" : "neutral"} />}
@@ -659,7 +659,7 @@ export default function AccessSettingsPanel() {
             <div id="admin-access-login-mode" className="admin-settings-anchor">
                 <SettingsSectionCard
                     className="admin-access-section admin-access-login-mode-section"
-                    icon={<AppWindow className="size-4" aria-hidden="true" />}
+
                     title="4. 登录与注册的打开方式"
                     description="决定用户点击「登录」或访问需要登录的页面时，登录与注册界面以弹窗还是独立页面呈现。"
                     status={<AdminStatusBadge label="切换即保存" tone="info" />}

@@ -10,13 +10,13 @@ import { WorkspaceSidebarNav } from "@/components/layout/workspace-sidebar-nav";
 import { readWorkspaceSidebarCollapsed, writeWorkspaceSidebarCollapsed } from "@/components/layout/workspace-sidebar-state";
 import { WorkspaceTopBar } from "@/components/layout/workspace-top-bar";
 import { StudioNavigation } from "@/components/layout/studio-navigation";
-import { WorkspaceTopBarExtensionProvider } from "@/components/layout/workspace-top-bar-extension";
+import { WorkspaceTopBarExtensionProvider, WorkspaceTopBarExtensionSlot } from "@/components/layout/workspace-top-bar-extension";
 import { WorkspaceStorageLimitNotice } from "@/components/layout/workspace-storage-limit-notice";
 import { WorkspaceWalletHost } from "@/components/layout/workspace-wallet-modal";
 import { GenerationSuccessNotifier } from "@/components/layout/generation-success-notifier";
 import { useWorkspaceDocumentTitle } from "@/hooks/use-workspace-document-title";
 import { cn } from "@/lib/utils";
-import { isSpatialWorkbenchPath } from "@/lib/workspace-routes";
+import { isSpatialWorkbenchPath, usesStudioNavigation } from "@/lib/workspace-routes";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useHomeLandingChromeStore } from "@/stores/use-home-landing-chrome-store";
 import "./workspace-sidebar-motion.css";
@@ -73,7 +73,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
     const homeLandingActive = useHomeLandingChromeStore((state) => state.landingActive);
     const creationWorkspace = pathname === "/" || pathname === "/create";
-    const studioWorkspace = /^\/(canvas|skills|plugins|assets|tasks|projects|shortplays)(\/|$)/.test(pathname) && !/^\/canvas\/[^/]+/.test(pathname);
+    const studioWorkspace = usesStudioNavigation(pathname, homeLandingActive);
     const hideChrome = studioWorkspace || pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pathname) || (creationWorkspace && homeLandingActive);
     const showGlobalTopBar = !hideChrome;
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
@@ -149,6 +149,11 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
                     {showGlobalTopBar ? <BannerAnnouncementsSlider /> : null}
                     {studioWorkspace ? <StudioNavigation /> : null}
+                    {studioWorkspace && creationWorkspace ? (
+                        <div className="studio-thread-tools">
+                            <WorkspaceTopBarExtensionSlot />
+                        </div>
+                    ) : null}
 
                     <div className="app-workspace-main-row flex min-h-0 min-w-0 flex-1 overflow-hidden">
                         {!hideChrome ? (

@@ -1,8 +1,6 @@
 /* ==========================================================================
-   电商 Agent 视觉层（与首页即梦式设计同源，最后加载）
-   - 令牌：中性面板 + 1px 细描边，白天 / 夜间各一套；不使用渐变。
-   - 按钮：单行按钮一律胶囊（999px），纯图标按钮为圆形；选中项与主操作用浅色胶囊（白天白底 + 发丝描边、夜间浅灰底）+ logo 色文字，
-     与首页“生成 / 画布”切换和发送圆一致，不用黑底蓝字。
+   电商 Agent 视觉层：材质与交互色消费首页 v2 的公共 token。
+   - 按钮保留既有几何和状态语义，普通选中使用中性文字，主操作由公共按钮规范控制。
    - 小号数字（队列角标、参考数、已选数、图层数）：强调色底 + 主题对应的反差字色，11px / 700 / 等宽数字。
    - 本文件是这些组件外观的唯一来源；workspace.css / studio.css 里被替代的旧规则已删除。
    ========================================================================== */
@@ -31,12 +29,14 @@
     --cm-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 html.dark :is(.ecommerce-page, .flylep-popover, .commerce-market-layer, .commerce-queue-popover, .commerce-style-picker-root, .commerce-confirm-modal, .commerce-hint, .commerce-reference-preview-popover, .commerce-tool-tip) {
-    --cm-accent: #5aa5ff;
-    --cm-accent-ink: #0b1220;
+    --cm-accent: var(--user-ink);
+    --cm-accent-ink: var(--user-page-bg);
+    --cm-logo: var(--user-ink);
     --cm-accent-soft: color-mix(in srgb, var(--cm-accent) 16%, transparent);
-    --cm-pill-bg: var(--ecommerce-control-bg, #f3f4f6);
-    --cm-pill-hover: #e6e8ec;
-    --cm-pill-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.45);
+    --cm-pill-bg: var(--user-surface-hover);
+    --cm-pill-fg: var(--user-ink);
+    --cm-pill-hover: var(--user-surface-muted);
+    --cm-pill-shadow: var(--studio-inset, none);
     --cm-thumb-shadow: none;
     --cm-card: color-mix(in srgb, #fff 4%, var(--user-surface));
     --cm-card-hover: color-mix(in srgb, #fff 7.5%, var(--user-surface));

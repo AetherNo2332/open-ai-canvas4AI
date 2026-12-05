@@ -1,5 +1,5 @@
 import { Popover } from "antd";
-import { CircleUserRound, Moon } from "lucide-react";
+import { CircleUserRound } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -11,7 +11,7 @@ import { UserGroupAvatarRing } from "./user-group-badge";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useUserStore } from "@/stores/use-user-store";
 
-/** 顶部与侧栏复用同一账户卡片；顶部额外保留版本和主题偏好。 */
+/** 顶部与侧栏复用账户能力，顶部补充版本入口。 */
 export function WorkspaceAccountMenu() {
     const user = useUserStore((state) => state.user);
     const hydrated = useUserStore((state) => state.hydrated);
@@ -47,11 +47,6 @@ export function WorkspaceAccountMenu() {
                                 showVersion
                                 versionClassName="ml-auto text-[var(--fs-micro)] tabular-nums text-foreground/32"
                             />
-                        </div>
-
-                        <div className="workspace-topbar-account-theme">
-                            <Moon className="size-3.5 text-foreground/45" />
-                            <span className="ml-2 flex-1 text-xs text-foreground/65">{t("shell.darkMode")}</span>
                         </div>
                     </div>
                 }

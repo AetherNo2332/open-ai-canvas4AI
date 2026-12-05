@@ -1,4 +1,4 @@
-import { App, Button } from "antd";
+import { App } from "antd";
 import { ArrowLeft, Boxes, Bug, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -6,6 +6,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { UserOSSSettingsForm } from "@/components/layout/user-oss-settings-form";
+import { Button } from "@/components/ui/button";
 import { secretKeyProtocolIds, useUserProtocolCatalog } from "@/hooks/use-user-protocol-catalog";
 import { refreshSystemChannels } from "@/lib/user-session";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
@@ -209,46 +210,45 @@ export default function SettingsPage() {
     };
 
     return (
-        <main className="settings-page app-workspace-page app-user-workspace flex h-full min-h-0 flex-col text-foreground">
+        <main className="settings-page app-workspace-page app-user-workspace app-product-workspace flex h-full min-h-0 flex-col text-foreground">
             {shouldPromptContinue ? (
                 <div className="settings-topbar shrink-0">
                     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-                        <Button icon={<ArrowLeft className="size-4" />} onClick={() => navigate(-1)}>
+                        <Button variant="outline" onClick={() => navigate(-1)}>
+                            <ArrowLeft aria-hidden className="size-4" />
                             {t("settings.back")}
                         </Button>
-                        <Button type="primary" onClick={finishConfig}>
-                            {t("settings.saveAndBack")}
-                        </Button>
+                        <Button onClick={finishConfig}>{t("settings.saveAndBack")}</Button>
                     </div>
                 </div>
             ) : null}
-            <div className="settings-library-frame flex min-h-0 flex-1 flex-col md:flex-row">
-                <aside className="settings-nav-panel w-full shrink-0 md:w-[200px]">
-                    <nav className="thin-scrollbar flex gap-1 overflow-x-auto p-2 md:block md:p-2" aria-label={t("settings.nav")}>
+            <div className="settings-layout">
+                <aside className="settings-sidebar">
+                    <div className="settings-sidebar-heading">{t("nav.tools.settings")}</div>
+                    <nav className="settings-navigation thin-scrollbar" aria-label={t("settings.nav")}>
                         {configSectionGroups.map((group) => {
                             const items = visibleConfigSections.filter((section) => section.group === group);
                             if (!items.length) return null;
                             return (
-                                <div key={group} className="settings-nav-group contents md:block md:space-y-1" role="group" aria-labelledby={`settings-nav-group-${group}`}>
-                                    <p id={`settings-nav-group-${group}`} className="settings-nav-group-label hidden md:block">
+                                <div key={group} className="settings-navigation-group" role="group" aria-labelledby={`settings-nav-group-${group}`}>
+                                    <p id={`settings-nav-group-${group}`} className="settings-navigation-label">
                                         {t(`settings.groups.${group}`)}
                                     </p>
                                     {items.map((item) => {
                                         const selected = item.key === activeTab;
                                         return (
-                                            <button
+                                            <Button
                                                 key={item.key}
                                                 type="button"
-                                                className={`settings-nav-item flex h-9 shrink-0 items-center gap-2 rounded-md px-3 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-auto md:w-full md:items-start md:gap-3 md:py-2 ${selected ? "is-active" : "text-foreground/58 hover:bg-muted/55 hover:text-foreground"}`}
+                                                variant="ghost"
+                                                className="settings-navigation-item"
                                                 onClick={() => selectSection(item.key)}
                                                 aria-current={selected ? "page" : undefined}
+                                                title={t(`settings.sections.${item.key}.description`)}
                                             >
-                                                <span className={`shrink-0 md:mt-0.5 ${selected ? "text-[var(--workspace-accent)]" : ""}`}>{item.icon}</span>
-                                                <span className="min-w-0">
-                                                    <span className="block whitespace-nowrap text-sm font-medium">{t(`settings.sections.${item.key}.label`)}</span>
-                                                    <span className="mt-1 hidden text-[var(--fs-label)] leading-4 text-current opacity-65 md:block">{t(`settings.sections.${item.key}.description`)}</span>
-                                                </span>
-                                            </button>
+                                                {item.icon}
+                                                <span>{t(`settings.sections.${item.key}.label`)}</span>
+                                            </Button>
                                         );
                                     })}
                                 </div>
@@ -256,9 +256,9 @@ export default function SettingsPage() {
                         })}
                     </nav>
                 </aside>
-                <section className="settings-content flex min-h-0 min-w-0 flex-1 flex-col">
-                    <div className="app-workspace-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 md:px-6 md:py-5">
-                        <div className={`settings-pane-root ${activeTab === "prompts" ? "h-full w-full" : "mx-auto w-full max-w-none"}`}>{panes[activeTab]}</div>
+                <section className="settings-main" aria-label={t(`settings.sections.${activeTab}.label`)}>
+                    <div className="settings-scroll app-workspace-scroll">
+                        <div className={`settings-pane-root ${activeTab === "prompts" ? "h-full w-full" : "mx-auto w-full"}`}>{panes[activeTab]}</div>
                     </div>
                 </section>
             </div>

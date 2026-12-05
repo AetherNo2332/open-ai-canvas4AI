@@ -312,7 +312,7 @@ export default function LibTVSettingsPage() {
                 <div id="admin-third-party-libtv" className="admin-settings-anchor">
                     <SettingsSectionCard
                         className="admin-third-party-section admin-third-party-credential-section"
-                        icon={<KeyRound className="size-4" aria-hidden="true" />}
+
                         title="1. 配置 LibTV 服务端访问凭据"
                         description={`Token 只提交到${brandName}服务端，保存后浏览器不会再收到或显示明文。`}
                         status={<AdminStatusBadge label={credentialDraftLabel} tone={clearTokenDraft ? "warning" : draftHasToken ? "success" : "neutral"} />}
@@ -381,7 +381,7 @@ export default function LibTVSettingsPage() {
                     <div id="admin-third-party-access" className="admin-settings-anchor">
                         <SettingsSectionCard
                             className="admin-third-party-section admin-third-party-access-section"
-                            icon={<CloudDownload className="size-4" aria-hidden="true" />}
+
                             title="2. 是否开放用户导入 LibTV 画布"
                             description="控制创作台是否允许普通用户通过 UUID 发起新的 LibTV 画布导入。"
                             status={<AdminStatusBadge label={enabledDirty ? (enabled ? "待开放" : "待关闭") : enabled ? "入口开放" : "入口关闭"} tone={enabledDirty ? "warning" : enabled ? "success" : "neutral"} />}
@@ -412,7 +412,7 @@ export default function LibTVSettingsPage() {
                     <div id="admin-third-party-test" className="admin-settings-anchor">
                         <SettingsSectionCard
                             className="admin-third-party-section admin-third-party-test-card"
-                            icon={<Wifi className="size-4" aria-hidden="true" />}
+
                             title="3. 验证已保存的 LibTV 凭据"
                             description={`使用服务端当前保存的 Token 发起一次只读请求，不会向 LibTV 或当前${brandName}画布写入内容。`}
                             status={<TestStatus status={testStatus} />}

@@ -57,14 +57,14 @@ export default function ShortplayDetailPage() {
 
     if (query.isLoading) {
         return (
-            <WorkspacePage>
+            <WorkspacePage className="studio-flow-page">
                 <WorkspaceLoadingState label="正在读取短剧" />
             </WorkspacePage>
         );
     }
     if (query.isError || !query.data) {
         return (
-            <WorkspacePage>
+            <WorkspacePage className="studio-flow-page">
                 <WorkspaceErrorState description="短剧详情暂时无法读取。" onRetry={() => void query.refetch()} />
             </WorkspacePage>
         );
@@ -75,7 +75,7 @@ export default function ShortplayDetailPage() {
     const totalRunes = episodes.reduce((sum, episode) => sum + episode.wordCount, 0);
 
     return (
-        <WorkspacePage>
+        <WorkspacePage className="studio-flow-page">
             <Button type="text" icon={<ArrowLeft />} onClick={() => navigate("/shortplays")}>
                 返回列表
             </Button>

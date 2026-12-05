@@ -516,7 +516,7 @@ export function AgentChatComposer({
                 <div
                     className="agent-composer-surface relative transition-colors duration-200"
                     style={{
-                        color: theme.accent.primary,
+                        color: `var(--agent-ink, ${theme.accent.primary})`,
                     }}
                 >
                     {/* 调高把手固定在卡片最上沿；上下文行和附件在它下面，不会把把手挤到卡片中间。 */}

@@ -262,7 +262,7 @@ export default function EmailSettingsPanel() {
             <div id="admin-email-delivery" className="admin-settings-anchor">
                 <SettingsSectionCard
                     className="admin-email-section admin-email-delivery-section"
-                    icon={<Send className="size-4" aria-hidden="true" />}
+
                     title="1. 是否发送账户安全邮件"
                     description="这是注册验证码和密码找回邮件的主开关。关闭时不需要配置 SMTP；开启后再填写连接与发件信息。"
                     status={<AdminStatusBadge label={draftEnabled ? (dirty && !setting.enabled ? "待启用" : "已启用") : dirty && setting.enabled ? "待停用" : "未启用"} tone={dirty ? "warning" : draftEnabled ? "success" : "neutral"} />}
@@ -325,7 +325,7 @@ export default function EmailSettingsPanel() {
                     <div id="admin-email-smtp" className="admin-settings-anchor">
                         <SettingsSectionCard
                             className="admin-email-section admin-email-configuration-section"
-                            icon={<Server className="size-4" aria-hidden="true" />}
+
                             title="2. 配置 SMTP 连接与发件身份"
                             description="填写邮件服务器、身份验证和发件人信息。保存后可用页面顶部的“发送测试邮件”确认能否投递。"
                             status={<AdminStatusBadge label={dirty ? "待保存" : smtpReady ? "已配置" : "待配置"} tone={dirty ? "warning" : smtpReady ? "success" : "neutral"} />}
@@ -425,7 +425,7 @@ export default function EmailSettingsPanel() {
                 <div id="admin-email-registration-domains" className="admin-settings-anchor">
                     <SettingsSectionCard
                         className="admin-email-section"
-                        icon={<MailCheck className="size-4" aria-hidden="true" />}
+
                         title="3. 电子邮件域名白名单"
                         description="每行填写一个允许注册的邮箱域名；不在白名单内的邮箱无法注册。"
                         status={<AdminStatusBadge label={currentValues.registrationAllowedDomains.length > 0 ? "已限制范围" : "不限制服务商"} tone={currentValues.registrationAllowedDomains.length > 0 ? "info" : "neutral"} />}

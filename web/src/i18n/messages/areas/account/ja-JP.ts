@@ -53,6 +53,8 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
             label: "アカウント容量、{{summary}}",
         },
         checkin: {
+            title: "{{brand}}デイリーボーナス",
+            claimed: "本日受取済み",
             summary: "{{title}}、本日 {{amount}} クレジットを受け取れます",
             success: "チェックイン完了。クレジットが付与されました",
             failed: "受け取りに失敗しました",

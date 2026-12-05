@@ -41,14 +41,7 @@ describe("登录入口打开方式", () => {
         const requireAuth = source("components/auth/require-auth.tsx");
         expect(requireAuth).toContain('openDialog("login", next)');
         expect(requireAuth).toContain('authPageURL("login", next)');
-        for (const file of [
-            "components/layout/workspace-account-menu.tsx",
-            "components/layout/workspace-sidebar-nav.tsx",
-            "components/layout/workspace-sidebar-footer.tsx",
-            "pages/canvas/shared.tsx",
-            "hooks/use-workspace-logout.ts",
-            "pages/settings/profile-pane.tsx",
-        ]) {
+        for (const file of ["components/layout/workspace-account-menu.tsx", "components/layout/workspace-sidebar-nav.tsx", "pages/canvas/shared.tsx", "hooks/use-workspace-logout.ts", "pages/settings/profile-pane.tsx"]) {
             expect(source(file), file).not.toMatch(/["`]\/login/);
         }
         // 首页创作输入框的未发送内容只在内存里，两种模式都必须用弹窗。

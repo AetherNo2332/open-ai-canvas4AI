@@ -16,6 +16,7 @@ import { AgentPanelHost } from "@/components/agent/agent-panel-host";
 import { closeAgentPanelSurface } from "@/stores/use-agent-panel-surface";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
+import "@/styles/studio-theme.css";
 
 const workspaceTheme = getWorkspaceAntThemeConfig();
 // 画布调试 CLI 与 Agent 面板平行独立：只在画布 workspace 挂载，状态按画布分区。

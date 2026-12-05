@@ -1,0 +1,24 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/noto-sans-sc";
+@import "@fontsource-variable/noto-serif-sc";
+
+/* Shared visual primitives; each workspace owns its semantic adapters. */
+:root {
+    --studio-font-sans: "Geist Variable", "Noto Sans SC Variable", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+    --studio-font-serif: "Noto Serif SC Variable", "Songti SC", SimSun, "Yu Mincho", "Hiragino Mincho ProN", Batang, ui-serif, Georgia, serif;
+    --studio-page: #000000;
+    --studio-surface: #0a0a0a;
+    --studio-raised: #111113;
+    --studio-text: #fafafa;
+    --studio-muted: #a1a1aa;
+    --studio-line: #27272a;
+    --studio-line-hover: #3f3f46;
+    --studio-texture-top: #1b1b1e;
+    --studio-texture-bottom: #111113;
+    --studio-texture-hover-top: #242427;
+    --studio-texture-hover-bottom: #18181b;
+    --studio-texture: linear-gradient(to bottom, var(--studio-texture-top), var(--studio-texture-bottom));
+    --studio-texture-hover: linear-gradient(to bottom, var(--studio-texture-hover-top), var(--studio-texture-hover-bottom));
+    --studio-inset: inset 0 1px 0 rgb(255 255 255 / 4%);
+    --studio-overlay-shadow: 0 20px 64px rgb(0 0 0 / 48%);
+}

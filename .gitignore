@@ -5,6 +5,7 @@ open-storyboard-canvas/
 docs/*
 !docs/design/
 !docs/index.md
+!docs/ui-design-system.md
 !docs/adr/
 !docs/plans/
 # Keep superpowers handoff plans and specs versioned without unignoring generated docs.
@@ -16,6 +17,10 @@ docs/*
 docs/content/*
 !docs/content/docs/
 docs/content/docs/*
+!docs/content/docs/progress/
+docs/content/docs/progress/*
+!docs/content/docs/progress/admin-ui-capability-audit.mdx
+!docs/content/docs/progress/meta.json
 !docs/content/docs/plugins/
 docs/content/docs/plugins/*
 !docs/content/docs/plugins/ai-art-critique.mdx

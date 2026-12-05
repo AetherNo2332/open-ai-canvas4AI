@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, InputNumber } from "antd";
-import { Gift, RefreshCw, Save } from "lucide-react";
+import { RefreshCw, Save } from "lucide-react";
 import { useEffect, useState } from "react";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { PaginationBar } from "@/components/layout/workspace-page";
@@ -53,7 +53,6 @@ export default function AdminReferralPage() {
         >
             <div className="admin-settings-stack">
                 <SettingsSectionCard
-                    icon={<Gift className="size-4" />}
                     title="推广设置"
                     description="指定推广人模式下，在「用户管理」编辑用户并打开「推广人」开关。"
                     status={setting.data ? { label: setting.data.enabled ? "已开启" : "已关闭", color: setting.data.enabled ? "success" : undefined } : undefined}
@@ -119,7 +118,7 @@ export default function AdminReferralPage() {
                         </div>
                     )}
                 </SettingsSectionCard>
-                <SettingsSectionCard title="返佣记录" description="全站推广返佣明细，按入账时间倒序。" layout="stacked">
+                <SettingsSectionCard title="返佣记录" description="全站推广返佣明细，按入账时间倒序。">
                     <AdminDataTable<ReferralCommission>
                         empty={<AdminTableEmpty title="暂无返佣记录" description="被邀请用户完成积分充值后会出现在这里。" />}
                         footer={commissions.data && commissions.data.total > PAGE_SIZE ? <PaginationBar current={page} pageSize={PAGE_SIZE} total={commissions.data.total} pageSizeOptions={[PAGE_SIZE]} onChange={(next) => setPage(next)} /> : undefined}

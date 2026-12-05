@@ -51,7 +51,7 @@ export function HomeGreeting() {
     }, []);
 
     return (
-        <h1 className="mb-6 w-full text-center text-3xl leading-tight font-semibold tracking-tight break-words text-white [overflow-wrap:anywhere] sm:text-[36px]">
+        <h1 className="mb-10 w-full text-center text-3xl leading-tight font-semibold tracking-tight break-words text-white [overflow-wrap:anywhere] sm:mb-12 sm:text-[36px]">
             <Trans t={t} i18nKey={greeting.template} values={{ weekday: greeting.weekday, salutation: greeting.salutation }} components={{ name: <GreetingName name={name} /> }} />
         </h1>
     );

@@ -17,6 +17,7 @@ import { formatVideoResolutionLabel as videoResolutionLabel, videoResolutionStor
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { VoiceRecordingButton } from "@/components/conversation/voice-recording-button";
 import { HoverBorderGradient } from "@/components/ui/aceternity/hover-border-gradient";
+import { TextureCard } from "@/components/ui/texture-card";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { ModelPicker } from "@/components/model-picker";
 import { aceternityMotion } from "@/lib/aceternity-motion";
@@ -603,13 +604,7 @@ export function CreationComposer(props: ComposerProps) {
             <CreationMediaPreviewModal url={previewUrl} type={previewType} onClose={() => setPreviewUrl("")} />
         </SpotlightSurface>
     );
-    const composer = embedded ? (
-        surface
-    ) : (
-        <HoverBorderGradient as="div" duration={2.2} containerClassName="creation-composer-shell" className="creation-composer-shell-inner">
-            {surface}
-        </HoverBorderGradient>
-    );
+    const composer = embedded ? surface : <TextureCard className="creation-composer-shell">{surface}</TextureCard>;
 
     if (!promptOptimizerOpen) return composer;
 

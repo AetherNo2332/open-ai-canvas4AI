@@ -1,7 +1,7 @@
 import { App, Button, Form, Input, InputNumber, Skeleton } from "antd";
 import { Select } from "@/components/ui/base/select";
 import { AdminSegmented, Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, CloudUpload, Coins, KeyRound, RefreshCw, RotateCcw, Save, UsersRound } from "lucide-react";
+import { AlertTriangle, KeyRound, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker, useSearchParams } from "react-router";
 
@@ -367,7 +367,7 @@ function ArkPrivateAssetsSettingsForm() {
                 <div id="admin-ark-credentials" className="admin-settings-anchor">
                     <SettingsSectionCard
                         className="admin-ark-section admin-ark-configuration-section"
-                        icon={<KeyRound className="size-4" aria-hidden="true" />}
+
                         title="1. 配置方舟项目与 IAM 凭据"
                         description="凭据仅保存在服务端，用于创建素材组、上传图片和查询审核状态。所有素材组都建在这个方舟账号下。"
                         status={<AdminStatusBadge label={prerequisitesReady ? "已配置" : "待配置"} tone={prerequisitesReady ? "success" : "neutral"} />}
@@ -396,7 +396,7 @@ function ArkPrivateAssetsSettingsForm() {
                     <div id="admin-ark-policy" className="admin-settings-anchor">
                         <SettingsSectionCard
                             className="admin-ark-section admin-ark-policy-section"
-                            icon={<CloudUpload className="size-4" aria-hidden="true" />}
+
                             title="2. 是否启用可信素材同步"
                             description="启用后，符合条件的 Seedance 参考图会在生成前导入方舟素材库。"
                             status={<AdminStatusBadge label={draftEnabled ? "已启用" : "已停用"} tone={draftEnabled ? "success" : "neutral"} />}
@@ -422,7 +422,7 @@ function ArkPrivateAssetsSettingsForm() {
                         <div id="admin-ark-groups" className="admin-settings-anchor">
                             <SettingsSectionCard
                                 className="admin-ark-section admin-ark-policy-section"
-                                icon={<UsersRound className="size-4" aria-hidden="true" />}
+
                                 title="3. 开放用户素材组"
                                 description="用户在「设置 → 方舟素材库」自助建组：真人素材组需本人完成 H5 活体认证，虚拟素材组直接创建。版权 IP 素材组只能由管理员创建并授权。"
                                 status={<AdminStatusBadge label={userGroupsOpen ? "已开放" : "未开放"} tone={userGroupsOpen ? "success" : "neutral"} />}
@@ -486,7 +486,7 @@ function ArkPrivateAssetsSettingsForm() {
                         <div id="admin-ark-billing" className="admin-settings-anchor">
                             <SettingsSectionCard
                                 className="admin-ark-section admin-ark-policy-section"
-                                icon={<Coins className="size-4" aria-hidden="true" />}
+
                                 title="4. 素材组收费"
                                 description="按组一次性扣除平台积分：真人在发起认证时冻结、认证成功后扣除，失败、过期或取消自动退回；虚拟在创建成功后扣除。平台积分功能关闭时不收费，删除素材组不退款。"
                                 status={<AdminStatusBadge label={draftBillingEnabled ? "收费" : "免费"} tone={draftBillingEnabled ? "info" : "neutral"} />}

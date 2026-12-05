@@ -1,13 +1,15 @@
 import { Button } from "antd";
-import { ArrowUpRight, Coins, Gift, LogOut, RefreshCw, Settings, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Coins, Gift, LoaderCircle, LogOut, RefreshCw, Settings, ShieldCheck } from "lucide-react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";
+import { Button as StudioButton } from "@/components/ui/button";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { useWorkspaceLogout } from "@/hooks/use-workspace-logout";
 import { useUserStore } from "@/stores/use-user-store";
 import { UserAvatar } from "./user-avatar";
 import { UserGroupAvatarRing, UserGroupBadge } from "./user-group-badge";
+import { WorkspaceSidebarCheckin } from "./workspace-sidebar-checkin";
 import "./workspace-account-card.css";
 
 /** 同一账户卡片用于顶部和侧栏；余额与退出均复用真实服务。 */
@@ -56,6 +58,7 @@ export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () =>
                 </div>
             ) : null}
             <nav className="workspace-account-card-actions" aria-label={t("shell.account.actions")}>
+                <WorkspaceSidebarCheckin collapsed={false} variant="menu" />
                 <Link to="/settings?section=profile" onClick={onNavigate}>
                     <Settings />
                     <span>{t("shell.account.settings")}</span>
@@ -75,9 +78,10 @@ export function WorkspaceAccountCard({ onWallet, onNavigate }: { onWallet: () =>
                         <ArrowUpRight />
                     </Link>
                 ) : null}
-                <Button danger type="text" icon={<LogOut />} loading={loggingOut} onClick={() => void handleLogout()}>
-                    {t("shell.account.logout")}
-                </Button>
+                <StudioButton variant="ghost" className="workspace-account-card-logout" disabled={loggingOut} aria-busy={loggingOut} onClick={() => void handleLogout()}>
+                    {loggingOut ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <LogOut aria-hidden />}
+                    <span>{t("shell.account.logout")}</span>
+                </StudioButton>
             </nav>
         </section>
     );

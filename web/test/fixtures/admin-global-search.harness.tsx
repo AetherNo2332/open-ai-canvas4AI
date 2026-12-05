@@ -7,6 +7,7 @@ for (const [key, value] of Object.entries({
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     HTMLTextAreaElement: dom.HTMLTextAreaElement,
     HTMLInputElement: dom.HTMLInputElement,
     HTMLBodyElement: dom.HTMLBodyElement,
@@ -24,10 +25,11 @@ for (const [key, value] of Object.entries({
     IS_REACT_ACT_ENVIRONMENT: true,
 }))
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-const { act } = await import("react");
+const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter, useLocation } = await import("react-router");
 const { AdminGlobalSearch } = await import("../../src/pages/admin/components/admin-global-search");
+const { PaginationBar } = await import("../../src/pages/admin/components/admin-ui");
 afterAll(() => dom.happyDOM.abort());
 
 function Page() {
@@ -80,6 +82,36 @@ test("搜索并点击跳转，输入被清空；无结果不会跳转；Enter �
         await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", keyCode: 40, bubbles: true })));
         await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, which: 13, bubbles: true })));
         expect(host.querySelector("output")?.textContent).toBe("/admin/users");
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("公共分页受控切页，空数据不出现虚假的范围，单页默认隐藏", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    function PagedList() {
+        const [page, setPage] = useState(2);
+        return (
+            <>
+                <PaginationBar current={page} pageSize={20} total={65} onChange={setPage} />
+                <output>{page}</output>
+            </>
+        );
+    }
+    try {
+        await act(async () => root.render(<PagedList />));
+        expect(host.textContent).toContain("21–40 / 共 65 条");
+        await act(async () => host.querySelector<HTMLButtonElement>(".ant-pagination-next button")!.click());
+        expect(host.querySelector("output")?.textContent).toBe("3");
+        expect(host.textContent).toContain("41–60 / 共 65 条");
+        await act(async () => root.render(<PaginationBar current={1} pageSize={20} total={0} onChange={() => {}} alwaysShow />));
+        expect(host.textContent).toContain("共 0 条");
+        expect(host.querySelector<HTMLButtonElement>(".ant-pagination-next button")?.disabled).toBe(true);
+        await act(async () => root.render(<PaginationBar current={1} pageSize={20} total={10} onChange={() => {}} />));
+        expect(host.children.length).toBe(0);
     } finally {
         await act(async () => root.unmount());
         host.remove();

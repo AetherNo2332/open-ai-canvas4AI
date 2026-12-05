@@ -2,7 +2,7 @@ import { commitPublicAppearance, DEFAULT_PUBLIC_APPEARANCE } from "@/stores/use-
 import { deleteAdminResources } from "@/services/api/admin-storage";
 import { AdminStatusBadge, SettingsSectionCard } from "@/pages/admin/components/admin-ui";
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
-import { Palette, RefreshCw, Undo2, RotateCcw, Save, Sun, Moon, MonitorPlay, Globe2, Search, Copyright, Type } from "lucide-react";
+import { Palette, RefreshCw, Undo2, RotateCcw, Save, Sun, Moon, Copyright } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Switch } from "@/pages/admin/ui/controls";
 import { WelcomeSetting } from "@/pages/admin/settings/components/welcome-setting";
@@ -508,13 +508,23 @@ export default function AppearanceSettingsPage() {
                                 children: (
                                     <SettingsSectionCard
                                         className="admin-appearance-section admin-appearance-brand-section"
-                                        icon={<Palette className="size-4" aria-hidden="true" />}
+
                                         title="品牌识别"
                                         description="中文品牌名用于主要界面，英文品牌标识用于英文角标和可安全品牌化的路径建议；不会改动代码包、数据库或部署标识。"
                                         status={status}
                                     >
                                         <div className="admin-appearance-brand-layout">
-                                            <Form className="admin-appearance-form" layout="vertical" requiredMark={false} disabled={saving || refreshing || restoring}>
+                                            <Form
+                                                className="admin-appearance-form admin-appearance-brand-form"
+                                                layout="horizontal"
+                                                labelCol={{ xs: { span: 24 }, sm: { span: 8 } }}
+                                                wrapperCol={{ xs: { span: 24 }, sm: { span: 16 } }}
+                                                labelAlign="left"
+                                                labelWrap
+                                                colon={false}
+                                                requiredMark={false}
+                                                disabled={saving || refreshing || restoring}
+                                            >
                                                 <Form.Item label="品牌名称" extra="1–40 个字符。保存后同步到登录页、工作台、管理后台与浏览器标题。">
                                                     <Input value={brandName} maxLength={40} showCount placeholder="输入品牌名称" onChange={(event) => setBrandName(event.target.value)} />
                                                 </Form.Item>
@@ -591,7 +601,7 @@ export default function AppearanceSettingsPage() {
                                 children: (
                                     <SettingsSectionCard
                                         className="admin-appearance-section admin-appearance-auth-section"
-                                        icon={<MonitorPlay className="size-4" aria-hidden="true" />}
+
                                         title="登录页内容与媒体"
                                         description="登录、注册与找回密码共享左侧品牌文案和影片；更换视频会同时取消旧封面，避免品牌串帧。"
                                         status={
@@ -684,7 +694,7 @@ export default function AppearanceSettingsPage() {
                                 key: "welcome",
                                 label: "欢迎页",
                                 children: (
-                                    <SettingsSectionCard className="admin-appearance-section" icon={<Globe2 className="size-4" aria-hidden="true" />} title="欢迎页" description="控制访客是否可以访问欢迎页，开关修改后立即保存。">
+                                    <SettingsSectionCard className="admin-appearance-section" title="欢迎页" description="控制访客是否可以访问欢迎页，开关修改后立即保存。">
                                         <div className="admin-appearance-section-form">
                                             <WelcomeSetting />
                                         </div>
@@ -697,7 +707,7 @@ export default function AppearanceSettingsPage() {
                                 children: (
                                     <SettingsSectionCard
                                         className="admin-appearance-section"
-                                        icon={<Search className="size-4" aria-hidden="true" />}
+
                                         title="SEO 信息"
                                         description="配置浏览器标题、搜索摘要和关键词；留空时标题与描述会自动跟随当前站点名称。"
                                         status={<AdminStatusBadge label={seoTitle || seoDescription || seoKeywords ? "已自定义" : "自动跟随品牌"} tone={seoTitle || seoDescription || seoKeywords ? "success" : "neutral"} />}
@@ -731,7 +741,7 @@ export default function AppearanceSettingsPage() {
                                 children: (
                                     <SettingsSectionCard
                                         className="admin-appearance-section"
-                                        icon={<Globe2 className="size-4" aria-hidden="true" />}
+
                                         title="首页页尾与备案"
                                         description="配置创作首页和登录页底部的版权和备案信息；备案号启用后固定链接工信部备案管理系统。"
                                         status={<AdminStatusBadge label={icpFilingEnabled ? "展示备案号" : "未展示备案号"} tone={icpFilingEnabled ? "success" : "neutral"} />}
@@ -772,9 +782,9 @@ export default function AppearanceSettingsPage() {
                                 children: (
                                     <SettingsSectionCard
                                         className="admin-appearance-section"
-                                        icon={<Type className="size-4" aria-hidden="true" />}
+
                                         title="皮肤主题"
-                                        description="经典黑白采用黑白底色与紫蓝渐变主按钮；复制后可调整浅色、深色、按钮填充及控件参数，所有修改统一保存。"
+                                        description="管理保留独立主题的画布编辑器及现有业务控件；用户工作台与管理后台使用固定深色外观，不随此处预览变化。主题修改统一保存。"
                                         status={<AdminStatusBadge label={selectedSkin.name} tone="info" />}
                                     >
                                         <SkinThemeEditor

@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Avatar, Button, Form, Input, Skeleton } from "antd";
+import { App, Button, Form, Input, Skeleton } from "antd";
 import { BadgeCheck, BarChart3, Crop, ImagePlus, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { UserAvatar } from "@/components/layout/user-avatar";
+import { Button as StudioButton } from "@/components/ui/button";
 import { useAuthEntry } from "@/hooks/use-auth-entry";
 import { ImageCropDialog, type ImageCropRect } from "@/components/image-crop-dialog";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -313,7 +314,7 @@ export function ProfilePane() {
                             <p>{t("account.settings.profile.avatarDescription")}</p>
                         </div>
                         <div className="profile-overview-main">
-                            <UserAvatar user={profile.user} className="profile-avatar-preview" />
+                            <UserAvatar user={profile.user} className="profile-avatar-preview" fallbackClassName="text-[length:inherit]" iconClassName="size-1/2" />
                             <div className="profile-overview-identity">
                                 <strong>{profile.user.displayName || profile.user.username}</strong>
                                 <span>{t("account.settings.profile.account", { username: profile.user.username })}</span>
@@ -555,7 +556,7 @@ export function ProfilePane() {
                                         }}
                                     />
                                 ) : (
-                                    <UserAvatar user={profile.user} className="profile-avatar-dialog-preview" />
+                                    <UserAvatar user={profile.user} className="profile-avatar-dialog-preview" fallbackClassName="text-[length:inherit]" iconClassName="size-1/2" />
                                 )}
                                 <div className="profile-avatar-upload-controls">
                                     <p className="profile-avatar-upload-title">{draftAvatar ? t("account.settings.profile.croppedAvatar") : t("account.settings.profile.currentAvatar")}</p>
@@ -578,10 +579,18 @@ export function ProfilePane() {
                                 <p className="profile-hint">{t("account.settings.profile.presetHint")}</p>
                                 <div className="profile-default-avatar-grid" role="group" aria-label={t("account.settings.profile.preset")}>
                                     {DEFAULT_USER_AVATARS.map((preset) => (
-                                        <button key={preset.id} type="button" className="profile-default-avatar-choice" aria-pressed={defaultAvatarDraft === preset.id} disabled={!!pending} onClick={() => setDefaultAvatarDraft(preset.id)}>
-                                            <Avatar size={56} className="profile-default-avatar-icon" icon={<UserAvatar user={{ ...profile.user, avatarUrl: undefined, avatarMode: "default", avatarPreset: preset.id }} className="size-8" />} />
+                                        <StudioButton
+                                            key={preset.id}
+                                            type="button"
+                                            variant="outline"
+                                            className="profile-default-avatar-choice h-auto whitespace-normal"
+                                            aria-pressed={defaultAvatarDraft === preset.id}
+                                            disabled={!!pending}
+                                            onClick={() => setDefaultAvatarDraft(preset.id)}
+                                        >
+                                            <UserAvatar user={{ ...profile.user, avatarUrl: undefined, avatarMode: "default", avatarPreset: preset.id }} className="size-14" fallbackClassName="text-xl" iconClassName="size-1/2" />
                                             <span>{preset.label}</span>
-                                        </button>
+                                        </StudioButton>
                                     ))}
                                 </div>
                             </>
