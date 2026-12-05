@@ -33,6 +33,9 @@ type canvasCommandAdapter struct {
 	services []*Service
 	reads    map[string]canvasCommandDeliveredRead
 	fields   map[string]map[string]canvasCommandDeliveredRead
+	// createdNodeIDs 只记录本次门面执行里 new op 真实产出的 nodeID，
+	// 供 run @new 在损坏核对/恢复重放之外的内存态绑定使用。
+	createdNodeIDs map[string]string
 }
 
 type canvasCommandDeliveredRead struct {
@@ -53,6 +56,8 @@ func (a *canvasCommandAdapter) container() facade.Container {
 		Filter:                   a,
 		Footprint:                a,
 		ReadLedger:               a,
+		Generate:                 a,
+		NodeRef:                  a,
 		ExpectedFreshnessVersion: cloudAgentReadFreshnessVersion,
 		// 稳定 op-N 身份：随 PlanState / StateJSON 持久化，恢复后按游标认领不重复发号。
 		NextOpID: func(callID string, index int) string {
@@ -102,6 +107,7 @@ func facadePreviewToApp(preview canvascommand.Preview) cloudAgentApprovalPreview
 		out.Items = append(out.Items, cloudAgentApprovalPreviewItem{
 			OpID:      item.OpID,
 			Operation: item.Operation,
+			NodeID:    item.NodeID,
 			NodeTitle: item.NodeTitle,
 			Summary:   item.Summary,
 			Details:   append([]string{}, item.Details...),
@@ -118,7 +124,9 @@ func (a *canvasCommandAdapter) Compile(command string) ([]canvascommand.Compiled
 	if err != nil {
 		return nil, err
 	}
-	return compileStepsToDTO(steps), nil
+	// `new --run` 在编译器出口展开为 `new && run @new`；PrepareApproval 与
+	// Execute 都经同一 Compile，报价与执行因此共享同一份计划。
+	return canvasExpandNewRun(compileStepsToDTO(steps)), nil
 }
 
 func compileStepsToDTO(steps []canvasCommandStep) []canvascommand.CompiledStep {
@@ -259,7 +267,34 @@ func (a *canvasCommandAdapter) Write(ctx context.Context, runtime canvascommand.
 	}
 	// 新鲜度在门面 Execute 入口按账本判过一次；逐步执行时 revision 会推进，
 	// 这里不再对每一步重复比对同一账本，落库仍由 4AI 的 revision CAS 串行化兜底。
-	return applyCloudAgentCanvasCommandWithContext(a.repo, a.userID, a.canvasID, fromFacadeCall(call), a.policy, &cloudAgentCanvasWriteContext{Models: &cloudAgentNodeModels{service: a.service, repo: a.repo, userID: a.userID}}, a.recorder)
+	result, err := applyCloudAgentCanvasCommandWithContext(a.repo, a.userID, a.canvasID, fromFacadeCall(call), a.policy, &cloudAgentCanvasWriteContext{Models: &cloudAgentNodeModels{service: a.service, repo: a.repo, userID: a.userID}}, a.recorder)
+	if err == nil {
+		a.recordCreatedNode(call.ID, result)
+	}
+	return result, err
+}
+
+// recordCreatedNode 记住 new op 真实产出的 nodeID；它只存在于本次门面执行的
+// 内存态，供相邻 run @new 绑定，不写 PlanState、不进 StateJSON。
+func (a *canvasCommandAdapter) recordCreatedNode(callID string, result any) {
+	out, ok := result.(map[string]any)
+	if !ok {
+		return
+	}
+	preview, ok := out["preview"].(cloudAgentApprovalPreview)
+	if !ok {
+		return
+	}
+	for _, item := range preview.Items {
+		if item.Operation != "new" || item.NodeID == "" {
+			continue
+		}
+		if a.createdNodeIDs == nil {
+			a.createdNodeIDs = map[string]string{}
+		}
+		a.createdNodeIDs[callID] = item.NodeID
+		return
+	}
 }
 
 func (a *canvasCommandAdapter) Prepare(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call) (canvascommand.Preview, error) {
@@ -277,7 +312,7 @@ func (a *canvasCommandAdapter) Prepare(ctx context.Context, runtime canvascomman
 	out := canvascommand.Preview{Kind: preview.Kind, Title: preview.Title, Description: preview.Description}
 	for _, item := range preview.Items {
 		out.Items = append(out.Items, canvascommand.PreviewItem{
-			Operation: item.Operation, NodeTitle: item.NodeTitle,
+			Operation: item.Operation, NodeID: item.NodeID, NodeTitle: item.NodeTitle,
 			Summary: item.Summary, Details: append([]string{}, item.Details...), Fields: append([]string{}, item.Fields...),
 		})
 	}

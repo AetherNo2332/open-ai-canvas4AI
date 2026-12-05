@@ -2,9 +2,7 @@ package app
 
 import (
 	"encoding/json"
-	"math"
 	"strings"
-	"time"
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
@@ -34,9 +32,6 @@ func (s *Service) updateCloudAgentMediaApproval(repo *repository.Repository, run
 		return creationConflict("审批不存在或已过期")
 	}
 	call := state.Approval.Call
-	if call.Function.Name == "generate_media_batch" {
-		return s.updateCloudAgentMediaBatchApproval(repo, run, state, settings)
-	}
 	if call.Function.Name != "generate_media" {
 		return BadAuthRequest("当前审批不是图片生成，不能修改生成参数")
 	}
@@ -189,95 +184,6 @@ func (s *Service) prepareCloudAgentEditedMedia(run *model.CloudAgentExecution, s
 	return task, preparation, nil
 }
 
-// Batch edits retain the server-prepared targets, prompts and references. Only
-// editable settings are replaced, and every item is admitted again before the
-// quote, leases and approval checkpoint are replaced in the same transaction.
-func (s *Service) updateCloudAgentMediaBatchApproval(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime, settings CloudAgentMediaSettings) error {
-	previous := state.MediaBatch
-	call := state.Approval.Call
-	if !cloudAgentBatchApprovalEditable(previous, state.Approval.ID, call.ID) {
-		return creationConflict("批量生成审批不存在或已过期")
-	}
-	args, err := decodeCloudAgentMediaBatchArgs(call.Function.Arguments)
-	if err != nil {
-		return err
-	}
-	if len(args.Items) != len(previous.Items) {
-		return creationConflict("批量生成审批条目已变化")
-	}
-	batch := *previous
-	batch.Items = make([]cloudAgentMediaBatchItem, 0, len(previous.Items))
-	prepared := make([]cloudAgentMediaBatchPrepared, 0, len(previous.Items))
-	resourceIDs := []string{}
-	seen := map[string]bool{}
-	var total int64
-	videoSeconds := 0
-	for index, item := range previous.Items {
-		if item.NodeID != args.Items[index].NodeID || item.Status != cloudAgentMediaBatchItemPending || item.Attempts != 0 {
-			return creationConflict("批量生成审批条目已变化")
-		}
-		entry, stored, err := s.prepareCloudAgentBatchApprovalEdit(run, state, call.ID, index, item, args.Mode, settings)
-		if err != nil {
-			return err
-		}
-		item = entry.item
-		name := entry.model
-		plan := entry.plan
-
-		for _, id := range item.ResourceIDs {
-			if !seen[id] {
-				seen[id] = true
-				resourceIDs = append(resourceIDs, id)
-			}
-		}
-		total += item.Amount
-		videoSeconds += item.Duration
-		batch.Items = append(batch.Items, item)
-		prepared = append(prepared, cloudAgentMediaBatchPrepared{plan: plan, item: item, model: name})
-		if index == 0 {
-			batch.ModelName = name
-			args.SelectionID, args.ChannelModelID = stored.SelectionID, stored.ChannelModelID
-			args.LogicalModelID, args.ChannelID, args.ChannelModelKey = stored.LogicalModelID, stored.ChannelID, stored.ChannelModelKey
-			args.Size, args.Quality, args.ImageResolution, args.ImageParameters = stored.Size, stored.Quality, stored.ImageResolution, stored.ImageParameters
-			args.VideoGenerateAudio, args.VideoWatermark, args.VideoArkPrivateAssetUpload = stored.VideoGenerateAudio, stored.VideoWatermark, stored.VideoArkPrivateAssetUpload
-		}
-		// An explicit duration applies to the whole batch, including items
-		// that previously had individual overrides. Omission preserves them.
-		if settings.DurationSeconds != nil {
-			args.Items[index].Duration = stored.Duration
-			args.Duration = stored.Duration
-		}
-	}
-	if err := validateCloudAgentBatchEditedBudget(repo, run, state, &batch, args.Mode, total, videoSeconds); err != nil {
-		return err
-	}
-	batch.CapMicrocredits = total * int64(1+batch.MaxRetries)
-	if raw, err := json.Marshal(batch); err != nil {
-		return err
-	} else if len(raw) > cloudAgentMediaBatchStateLimit {
-		return BadAuthRequest("批量生成审批内容过长，请拆分批次")
-	}
-	raw, err := cloudAgentMediaBatchCallArguments(args)
-	if err != nil {
-		return err
-	}
-	call.Function.Arguments = string(raw)
-	if err := repo.ReplaceCloudAgentResourceLeases(run.UserID, run.ID, state.Approval.ID, resourceIDs, time.Now().UTC().Add(cloudAgentMediaBatchLeaseLifetime)); err != nil {
-		return err
-	}
-	state.MediaBatch = &batch
-	state.Calls[state.CallIndex] = call
-	state.Approval.Call = call
-	state.Approval.CallHash = cloudAgentApprovalCallHash(call)
-	state.Approval.ModelName = batch.ModelName
-	state.Approval.Preview = cloudAgentMediaBatchApprovalPreview(&batch, prepared)
-	return nil
-}
-
-func cloudAgentBatchApprovalEditable(batch *cloudAgentMediaBatch, approvalID, callID string) bool {
-	return batch != nil && batch.ID == approvalID && batch.CallID == callID && batch.Phase == cloudAgentMediaBatchPhaseApproval
-}
-
 func replaceCloudAgentPreparedLeases(repo *repository.Repository, userID, runID, approvalID string, prepared *cloudAgentPreparedMedia) error {
 	ids := make([]string, 0, len(prepared.ResourceSignatures))
 	for id := range prepared.ResourceSignatures {
@@ -297,84 +203,5 @@ func validateCloudAgentResolvedMediaOptions(requested, resolved map[string]any) 
 			return creationConflict("模型解析后的生成规格与审批参数不同，请重新读取目录并审批")
 		}
 	}
-	return nil
-}
-
-func (s *Service) prepareCloudAgentBatchApprovalEdit(run *model.CloudAgentExecution, state *cloudAgentRuntime, callID string, index int, item cloudAgentMediaBatchItem, mode string, settings CloudAgentMediaSettings) (cloudAgentMediaBatchPrepared, cloudAgentMediaArgs, error) {
-	var itemArgs cloudAgentMediaArgs
-	if err := decodeCloudAgentJSONObject(item.Arguments, &itemArgs); err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	if itemArgs.Mode != mode || itemArgs.NodeID != item.NodeID {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, creationConflict("批量生成审批条目不一致")
-	}
-	if err := applyCloudAgentMediaApprovalSettings(&itemArgs, settings); err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	itemCall, err := cloudAgentMediaBatchItemCall(callID, index, itemArgs)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	// Keep the approval in the state: user-selected settings must not be
-	// replaced by the Agent's configuration inheritance rules.
-	req, plan, err := s.prepareCloudAgentInternalMedia(run, state, itemCall, itemArgs)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	var pinned *pinnedLogicalRoute
-	if !cloudAgentMediaSettingsSelectModel(settings) {
-		pinned = item.PinnedRoute
-	}
-	task, preparation, err := s.prepareCloudAgentEditedMedia(run, state, &req, plan, pinned)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	item.ResolvedHash, err = cloudAgentResolvedMediaHash(task)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	item.SpecHash, err = cloudAgentResolvedMediaSpecHash(task)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	name, err := s.cloudAgentMediaModelName(plan.Args)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	stored := plan.Args
-	stored.Prompt, stored.SnapshotHash = itemArgs.Prompt, ""
-	raw, err := json.Marshal(stored)
-	if err != nil {
-		return cloudAgentMediaBatchPrepared{}, cloudAgentMediaArgs{}, err
-	}
-	item.Arguments, item.Duration, item.Amount = string(raw), stored.Duration, 0
-	if preparation.Order != nil {
-		item.Amount = preparation.Order.AmountMicrocredits
-	}
-	item.PinnedRoute = pinnedRouteFromPreparedTask(task, preparation.Order)
-	item.ResourceIDs = cloudAgentMediaBatchResourceIDs(req.Input)
-	return cloudAgentMediaBatchPrepared{plan: plan, item: item, model: name}, stored, nil
-}
-
-func validateCloudAgentBatchEditedBudget(repo *repository.Repository, run *model.CloudAgentExecution, state *cloudAgentRuntime, batch *cloudAgentMediaBatch, mode string, total int64, videoSeconds int) error {
-	budget := state.Request.Budget
-	if budget.MaxGenerationTasks > 0 && state.Generations+len(batch.Items) > budget.MaxGenerationTasks {
-		return BadAuthRequest("批量生成超过本轮生成次数预算")
-	}
-	if mode == "video" && budget.MaxVideoSeconds > 0 && state.VideoSeconds+videoSeconds > budget.MaxVideoSeconds {
-		return BadAuthRequest("批量生成超过本轮视频时长预算")
-	}
-	orders, err := repo.BillingOrdersByTaskIDs(run.UserID, state.TaskIDs)
-	if err != nil {
-		return err
-	}
-	remaining := int64(math.Floor(budget.MaxCredits * float64(CreditScale)))
-	for _, order := range orders {
-		remaining -= order.AmountMicrocredits
-	}
-	if total > remaining {
-		return BadAuthRequest("批量生成超过本轮积分预算")
-	}
-
 	return nil
 }

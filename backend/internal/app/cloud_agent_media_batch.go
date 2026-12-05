@@ -375,8 +375,6 @@ type cloudAgentMediaBatchPrepared struct {
 	model string
 }
 
-// requestCloudAgentMediaBatchApproval 逐条做无扣费准入，建好草稿节点后发出一张审批卡。
-
 func cloudAgentBatchItemReferences(doc map[string]any, nodes map[string]map[string]any, nodeID string, a *cloudAgentMediaArgs) {
 	node := nodes[nodeID]
 	seen := map[string]bool{}

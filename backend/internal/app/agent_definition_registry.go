@@ -67,7 +67,7 @@ func init() {
 				"canvas_get_state", "canvas_read_batch_table", "task_get", "canvas_inspect_image", "canvas_undo",
 				"canvas",
 				"canvas_redo", "canvas_bind_asset", "shortplay_asset", "model_list", "storyboard", "canvas_create_character",
-				"canvas_edit_batch_table", "canvas_apply_ops", "canvas_arrange_nodes", "generate_media", "generate_media_batch", "media_batch_control", "canvas_build_board", "canvas_preflight",
+				"canvas_edit_batch_table", "canvas_apply_ops", "canvas_arrange_nodes", "generate_media", "media_batch_control", "canvas_build_board", "canvas_preflight",
 				"web_search", "conversation_status", "conversation_create", "conversation_send",
 			},
 			AllowUserSkills: true, InteractionPolicy: "ask_user", MemoryPolicy: "off",

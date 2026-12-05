@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -41,31 +40,6 @@ func TestCloudAgentInternalSelectionPublicProjection(t *testing.T) {
 		}
 	}
 	t.Fatal("generate_media schema missing")
-}
-
-func TestCloudAgentInternalSelectionBatchPublicProjection(t *testing.T) {
-	args := cloudAgentMediaBatchArgs{
-		Mode: "image", SelectionID: "signed-selection", ChannelModelID: "record-1",
-		ChannelID: "CHANNEL_000001", ChannelModelKey: "internal-model-key",
-		ImageParameters: `{"style":"natural"}`,
-	}
-	args.Items = append(args.Items, struct {
-		NodeID   string `json:"nodeId"`
-		Prompt   string `json:"prompt"`
-		Duration int    `json:"durationSeconds"`
-	}{NodeID: "image-1"})
-	raw, err := cloudAgentMediaBatchCallArguments(args)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{`"channelModelId"`, `"channelId"`, `"channelModelKey"`, `"logicalModelId"`} {
-		if strings.Contains(string(raw), key) {
-			t.Fatalf("batch public call exposes %s: %s", key, raw)
-		}
-	}
-	if err := validateCloudAgentToolArguments(workflowTool(t, "generate_media_batch"), string(raw)); err != nil {
-		t.Fatalf("batch public projection violates schema: %v; %s", err, raw)
-	}
 }
 
 func TestCloudAgentInternalSelectionApprovalRoundTrip(t *testing.T) {
@@ -188,55 +162,6 @@ func TestCloudAgentInternalSelectionPreservesApprovedDefault(t *testing.T) {
 	task, err := s.repo.TaskForUser("user", state.MediaTaskID)
 	if err != nil || task.LogicalModelID != pinned.LogicalModelID || task.RouteID != pinned.RouteID {
 		t.Fatalf("approved default drifted: task=%+v err=%v", task, err)
-	}
-}
-
-func TestCloudAgentInternalSelectionBatchRejectsRecreatedRecord(t *testing.T) {
-	s, db := agentMediaBatchFixture(t)
-	run, state := agentMediaBatchRun(t, s, agentMediaBatchArgs("v1"), 2)
-	if err := s.executeCloudAgentToolCall(run, &state); err != nil {
-		t.Fatal(err)
-	}
-	run, state = agentMediaBatchState(t, s, run.ID)
-	if state.Approval == nil || state.MediaBatch == nil {
-		t.Fatal("missing batch approval")
-	}
-	if err := s.DecideCloudAgentApproval("user", run.ID, state.Approval.ID, "approve", ""); err != nil {
-		t.Fatal(err)
-	}
-	run, state = agentMediaBatchState(t, s, run.ID)
-	if err := s.executeCloudAgentToolCall(run, &state); err != nil {
-		t.Fatal(err)
-	}
-	var record model.ChannelModel
-	if err := db.First(&record, "id = ?", "video-cm").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Delete(&record).Error; err != nil {
-		t.Fatal(err)
-	}
-	record.ID = "replacement-video-cm"
-	if err := db.Create(&record).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Create(&model.ChannelModelPriceTier{ID: "replacement-video-tier", ChannelModelID: record.ID, SelectorKey: "{}", SelectorJSON: "{}", BillingMode: "per_second", UnitPriceMicrocredits: 1, PriceConfigured: true, Enabled: true}).Error; err != nil {
-		t.Fatal(err)
-	}
-	// The replacement is usable under exactly the same channel/model keys.
-	// A restored batch must still require its original record identity.
-	if _, _, err := s.prepareCloudAgentInternalMedia(run, &state, cloudAgentCall{}, cloudAgentMediaArgs{Mode: "video", ChannelModelID: "video-cm"}); err == nil {
-		t.Fatal("deleted record silently rebound to its same-key replacement")
-	}
-	if _, err := s.stepCloudAgentMediaBatch(context.Background(), "user", run.ID); err != nil {
-		t.Fatal(err)
-	}
-	_, state = agentMediaBatchState(t, s, run.ID)
-	if item := state.MediaBatch.Items[0]; item.Status != cloudAgentMediaBatchItemFailed || len(item.TaskIDs) != 0 {
-		t.Fatalf("recreated record was used by a restored batch: %+v", item)
-	}
-	var tasks int64
-	if err := db.Model(&model.Task{}).Where("type = ?", "canvas_video").Count(&tasks).Error; err != nil || tasks != 0 {
-		t.Fatalf("invalid restored selection created generation tasks: %d %v", tasks, err)
 	}
 }
 

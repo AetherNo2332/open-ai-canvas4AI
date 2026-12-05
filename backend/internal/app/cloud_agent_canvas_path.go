@@ -91,6 +91,11 @@ func (fs *canvasCommandFS) lookupNode(path string) (canvasCommandNode, bool) {
 	if index, ok := fs.byPath[key]; ok {
 		return fs.nodes[index], true
 	}
+	// 裸 nodeID 也是合法目标：`new --run` 展开后的 `run <nodeID>` 由门面在
+	// 执行期把 @new 替换成真实 ID，不能再要求模型先猜路径。
+	if index, ok := fs.byID[strings.TrimSpace(path)]; ok {
+		return fs.nodes[index], true
+	}
 	for _, entry := range fs.nodes {
 		title := strings.TrimSpace(stringValue(entry.Node["title"]))
 		if title != "" && strings.EqualFold(title, strings.TrimSpace(path)) {

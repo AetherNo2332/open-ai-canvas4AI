@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"maps"
 
 	"yingce/backend/internal/canvascommand"
 	"yingce/backend/internal/canvascommand/execute"
@@ -16,6 +17,7 @@ func (s *Service) runCanvasCommandFacade(run *model.CloudAgentExecution, state *
 	// as a successful checkpoint containing an error receipt.
 	staged := *state
 	staged.Events = append([]CloudAgentEvent(nil), state.Events...)
+	staged.ServerSnapshotHashes = maps.Clone(state.ServerSnapshotHashes)
 	if state.CanvasRead != nil {
 		raw, err := json.Marshal(state.CanvasRead)
 		if err != nil {
@@ -37,6 +39,9 @@ func (s *Service) runCanvasCommandFacade(run *model.CloudAgentExecution, state *
 		return nil, nil, err
 	}
 	state.Events, state.CanvasRead = staged.Events, staged.CanvasRead
+	// 生成 op 在门面执行里把批次写进 staged；提交成功后随检查点一起落盘。
+	state.MediaBatch = staged.MediaBatch
+	state.ServerSnapshotHashes = staged.ServerSnapshotHashes
 	return receipt, cursor, nil
 }
 
@@ -66,7 +71,11 @@ func (s *Service) executeCanvasCommandProgram(run *model.CloudAgentExecution, st
 	approved := state.Approval != nil && state.Approval.Decision == "approve" &&
 		state.Approval.CallHash == cloudAgentApprovalCallHash(call)
 	for _, op := range compiled.Ops {
-		if cursor.DecisionFor(op.ID) == "" && (approved || (runtime.PermissionMode == "auto" && op.Effect == canvascommand.EffectDataWrite)) {
+		if cursor.DecisionFor(op.ID) != "" {
+			continue
+		}
+		autoGenerate := runtime.PermissionMode == "auto" && op.Effect == canvascommand.EffectGenerate
+		if approved || autoGenerate || (runtime.PermissionMode == "auto" && op.Effect == canvascommand.EffectDataWrite) {
 			cursor.Decide(op.ID, "approve")
 		}
 	}

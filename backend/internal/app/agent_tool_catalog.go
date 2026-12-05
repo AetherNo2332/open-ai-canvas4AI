@@ -67,7 +67,7 @@ func builtinAgentToolRegistry() map[string]agentToolRegistration {
 		// These executors now require record-bound selectionId handles. A sealed
 		// directory from the old bare-selection contract must not resume them.
 		switch name {
-		case "model_list", "generate_media", "generate_media_batch", "storyboard", "canvas_preflight":
+		case "model_list", "generate_media", "storyboard", "canvas_preflight":
 			tool.version = 2
 		}
 		tool.readOnlySchema = readOnly[name]
@@ -119,7 +119,7 @@ func builtinAgentToolPolicy(name string) agentToolRegistration {
 		tool.allowed = canvas
 	case "canvas_undo", "canvas_redo", "canvas_bind_asset", "canvas_create_character",
 		"canvas_edit_batch_table", "canvas_apply_ops", "canvas_arrange_nodes", "generate_media",
-		"generate_media_batch", "media_batch_control", "canvas_build_board", "canvas_preflight":
+		"media_batch_control", "canvas_build_board", "canvas_preflight":
 		tool.allowed, tool.writeOnly = canvas, true
 	// 会话族是基础能力：不要求配方声明（BusinessTools 已登记），任何权限模式都可查状态；
 	// 创建与发送写的是别的 run，不参与画布写审批，但只读配置不暴露。

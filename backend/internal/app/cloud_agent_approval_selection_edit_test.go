@@ -15,7 +15,7 @@ import (
 // Editing specs must not reinterpret the original selection using the project's
 // current default, or re-sample a logical route chosen before approval.
 func TestCloudAgentApprovalSpecEditPreservesSelection(t *testing.T) {
-	for _, batch := range []bool{false, true} {
+	for _, batch := range []bool{false} {
 		for _, logical := range []bool{false, true} {
 			t.Run(fmt.Sprintf("batch=%t/logical=%t", batch, logical), func(t *testing.T) {
 				s, db, run, state := cloudAgentSelectionEditFixture(t, batch, logical)
@@ -106,7 +106,7 @@ func TestCloudAgentApprovalSpecEditPreservesSelection(t *testing.T) {
 }
 
 func TestCloudAgentApprovalSpecEditRejectsPinnedRouteDrift(t *testing.T) {
-	for _, batch := range []bool{false, true} {
+	for _, batch := range []bool{false} {
 		t.Run(fmt.Sprintf("batch=%t", batch), func(t *testing.T) {
 			s, db, run, state := cloudAgentSelectionEditFixture(t, batch, true)
 			original := cloudAgentSelectionEditRoutes(t, &state, batch)
@@ -132,7 +132,7 @@ func TestCloudAgentApprovalSpecEditRejectsPinnedRouteDrift(t *testing.T) {
 }
 
 func TestCloudAgentApprovalSpecEditRequotesPinnedRoute(t *testing.T) {
-	for _, batch := range []bool{false, true} {
+	for _, batch := range []bool{false} {
 		t.Run(fmt.Sprintf("batch=%t", batch), func(t *testing.T) {
 			s, db, run, state := cloudAgentSelectionEditFixture(t, batch, true)
 			original := cloudAgentSelectionEditRoutes(t, &state, batch)
@@ -210,7 +210,7 @@ func TestCloudAgentApprovalSpecEditRequotesPinnedRoute(t *testing.T) {
 }
 
 func TestCloudAgentApprovalSpecEditRejectsRecreatedRecord(t *testing.T) {
-	for _, batch := range []bool{false, true} {
+	for _, batch := range []bool{false} {
 		t.Run(fmt.Sprintf("batch=%t", batch), func(t *testing.T) {
 			s, db, run, state := cloudAgentSelectionEditFixture(t, batch, false)
 			record, err := s.repo.ChannelModel("cm-route-a")
@@ -242,7 +242,7 @@ func TestCloudAgentApprovalSpecEditRejectsRecreatedRecord(t *testing.T) {
 }
 
 func TestCloudAgentApprovalSpecEditChangesVideoDuration(t *testing.T) {
-	for _, batch := range []bool{false, true} {
+	for _, batch := range []bool{false} {
 		t.Run(fmt.Sprintf("batch=%t", batch), func(t *testing.T) {
 			var s *Service
 			var run *model.CloudAgentExecution

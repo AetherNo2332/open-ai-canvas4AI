@@ -19,13 +19,14 @@ func TestCloudAgentBatchSelectionCredential(t *testing.T) {
 	delete(args, "channelModelKey")
 	args["selectionId"] = token
 	run, state := agentMediaBatchRun(t, s, args, 4)
+	_ = run
 	call := state.Calls[0]
 	call.Function.Name = "canvas_preflight"
 	delete(args, "concurrency")
 	delete(args, "maxRetriesPerItem")
 	raw, _ := json.Marshal(args)
 	call.Function.Arguments = string(raw)
-	for _, tool := range []cloudAgentCall{call, state.Calls[0]} {
+	for _, tool := range []cloudAgentCall{call} {
 		schema, ok := cloudAgentAdvertisedTool(&state, tool.Function.Name)
 		if !ok {
 			t.Fatalf("tool not advertised: %s", tool.Function.Name)
@@ -41,8 +42,10 @@ func TestCloudAgentBatchSelectionCredential(t *testing.T) {
 	if report := result.(map[string]any); report["ok"] != true || report["estimatedCredits"] == nil {
 		t.Fatalf("credential did not reach model preflight: %#v", report)
 	}
-	if err := s.requestCloudAgentMediaBatchApproval(run, &state, state.Calls[0]); err != nil || state.MediaBatch == nil {
-		t.Fatalf("credential did not reach batch approval: %v", err)
+	// run 已收入 canvas 门面：凭证只经批次准入链路解析，不再有独立批工具入口。
+	rawSelection, _ := json.Marshal(args)
+	if _, err := s.decodeCloudAgentBatchSelection("user", string(rawSelection)); err != nil {
+		t.Fatalf("credential did not reach batch admission: %v", err)
 	}
 }
 

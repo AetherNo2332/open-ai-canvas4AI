@@ -221,7 +221,8 @@ func cloudAgentPrepareMediaBatchRetry(repo *repository.Repository, userID, canva
 	return nil
 }
 
-// validateCloudAgentMediaBatch 是检查点不变量：激活的批次必须挂在当前调用上，且与单媒体任务互斥。
+// validateCloudAgentMediaBatch 是检查点不变量：激活的批次必须挂在本轮已下发的
+// 某个调用上（canvas run 在回执后仍后台执行，游标可能已前进），且与单媒体任务互斥。
 func validateCloudAgentMediaBatch(state *cloudAgentRuntime) error {
 	batch := state.MediaBatch
 	if batch == nil {
@@ -249,8 +250,15 @@ func validateCloudAgentMediaBatch(state *cloudAgentRuntime) error {
 		if state.MediaTaskID != "" || state.ActiveTaskID != "" {
 			return errors.New("Agent runtime has multiple active tasks")
 		}
-		if state.CallIndex < 0 || state.CallIndex >= len(state.Calls) || state.Calls[state.CallIndex].ID != batch.CallID {
-			return errors.New("Agent runtime media batch is not attached to current call")
+		attached := false
+		for _, call := range state.Calls {
+			if call.ID == batch.CallID {
+				attached = true
+				break
+			}
+		}
+		if !attached {
+			return errors.New("Agent runtime media batch is not attached to a dispatched call")
 		}
 	}
 	return nil

@@ -396,10 +396,6 @@ add/replace 必填：一两句话，跨会话仍成立
 
 可选：为什么这样改，会显示给用户
 
-## generate_media_batch
-
-一次审批批量生成同模式占位节点。items 传节点 ID，提示词与参考取自节点。先用相同模型选择和条目调用 canvas_preflight。审批列积分、并发与重试额度，批准后逐条提交回写。视频依赖关键帧时先生成关键帧。
-
 ## media_batch_control
 
 批准额度只限当前运行。continue 放行试跑余项；retry 在原规格内重跑，可改 prompt；cancel 取消未提交项；status 查进度。新轮改单项用 generate_media 的 intent=new_version，整批需新批准。
@@ -410,7 +406,7 @@ add/replace 必填：一两句话，跨会话仍成立
 
 ## canvas_preflight
 
-批量只读检查：节点、提示词、参考、@ 标签。可传与 generate_media_batch 相同的模型选择，无扣费核对能力、报价与预算。
+批量只读检查：节点、提示词、参考、@ 标签。可传模型选择，用 canvas 的 run 子命令提交生成，无扣费核对能力、报价与预算。
 
 
 ## conversation_status

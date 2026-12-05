@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"yingce/backend/internal/canvascommand"
 	"yingce/backend/internal/canvascommand/execute"
@@ -39,6 +40,8 @@ type Container struct {
 	Filter                   canvascommand.FilterPort
 	Footprint                canvascommand.ReadFootprintPort
 	ReadLedger               canvascommand.ReadLedgerPort
+	Generate                 canvascommand.GeneratePort
+	NodeRef                  canvascommand.NodeRefPort
 	ExpectedFreshnessVersion int64
 	NextOpID                 func(callID string, index int) string
 }
@@ -102,6 +105,11 @@ func (s *service) compileSteps(steps []canvascommand.CompiledStep, parentID stri
 			Status:    plan.StatusPending,
 		}
 		*index = *index + 1
+		// `run @new` 的编译期绑定：紧邻前一条主 op 产出的真实 nodeID 只在
+		// 执行器内存态解析，不写 PlanState、不持久化。
+		if step.BindPrev && len(ops) > 0 {
+			op.RefOpID = ops[len(ops)-1].ID
+		}
 		op.Pipeline = s.compileSteps(step.Pipeline, op.ID, index, op.StepIndex)
 		markFilters(op.Pipeline)
 		ops = append(ops, op)
@@ -127,6 +135,10 @@ func (s *service) opID(callID string, index int) string {
 }
 
 func (s *service) effectOf(name string) string {
+	if name == "run" {
+		// run 不写画布字段：它是提交生成批次，审批/执行都走 GeneratePort。
+		return canvascommand.EffectGenerate
+	}
 	if s.c.Catalog == nil {
 		return canvascommand.EffectNone
 	}
@@ -168,7 +180,7 @@ func (s *service) Read(ctx context.Context, runtime canvascommand.Context, call 
 		return execute.Receipt{Steps: []execute.OpResult{}}, err
 	}
 	footprints := map[string][]string{}
-	runner := execute.Runner{Execute: s.executor(runtime, footprints)}
+	runner := execute.Runner{Execute: s.executor(runtime, p, footprints)}
 	receipt, _, runErr := runner.Run(ctx, p, nil)
 	s.recordFootprints(ctx, runtime, footprints)
 	return receipt, runErr
@@ -223,8 +235,12 @@ func (s *service) PrepareApproval(ctx context.Context, runtime canvascommand.Con
 		return canvascommand.Preview{}, state, err
 	}
 	preview.Items = gate.AttachOpIDs(p.Ops, preview.Items)
+	preview.Items = gate.EnsureItems(p.Ops, preview.Items)
 	if len(preview.Items) == 0 {
 		preview.Items = gate.ApprovalItems(p.Ops)
+	}
+	if err := s.attachGenerateDetails(ctx, runtime, call, p, &preview); err != nil {
+		return canvascommand.Preview{}, state, err
 	}
 	// 预置需审批 op 的 pending 条目：整卡放行前据此判断逐项决策是否齐全。
 	for _, opID := range gate.Targets(p.Ops) {
@@ -278,7 +294,7 @@ func (s *service) Execute(ctx context.Context, runtime canvascommand.Context, ca
 		}, state, fmt.Errorf("以下 op 尚未获得逐项批准：%v", pending)
 	}
 	footprints := map[string][]string{}
-	runner := execute.Runner{Execute: s.executor(runtime, footprints)}
+	runner := execute.Runner{Execute: s.executor(runtime, p, footprints)}
 	receipt, nextState, runErr := runner.Run(ctx, p, state)
 	s.recordFootprints(ctx, runtime, footprints)
 	return receipt, nextState, runErr
@@ -297,13 +313,22 @@ func (s *service) recordFootprints(ctx context.Context, runtime canvascommand.Co
 	_ = s.c.ReadLedger.RecordFields(ctx, runtime.UserID, runtime.CanvasID, revision, footprints)
 }
 
-func (s *service) executor(runtime canvascommand.Context, footprints map[string][]string) execute.StepExecutor {
+func (s *service) executor(runtime canvascommand.Context, p *plan.Plan, footprints map[string][]string) execute.StepExecutor {
+	opIndex := map[string]int{}
+	if p != nil {
+		for index := range p.Ops {
+			opIndex[p.Ops[index].ID] = index
+		}
+	}
 	return func(ctx context.Context, op plan.Op, input string) (string, error) {
 		if op.Effect == canvascommand.EffectFilter {
 			if s.c.Filter == nil {
 				return "", fmt.Errorf("管道过滤端口未注入")
 			}
 			return s.c.Filter.Filter(ctx, op.Name, op.Args, op.Number, op.Source, input)
+		}
+		if op.Effect == canvascommand.EffectGenerate {
+			return s.submitGenerate(ctx, runtime, p, opIndex, op)
 		}
 		arguments, err := json.Marshal(map[string]string{"command": op.Source})
 		if err != nil {
@@ -329,6 +354,102 @@ func (s *service) executor(runtime canvascommand.Context, footprints map[string]
 		result, err := s.c.Write.Write(ctx, runtime, opCall)
 		return execute.Text(result), err
 	}
+}
+
+// submitGenerate 把 run op 接到生成端口。`run @new` 的真实 nodeID 只从这里
+// 解析：优先取本次执行内前序 new op 的内存结果，恢复重放时按 new 的声明在
+// 画布上重新定位；两者都不把 ID 写进 PlanState 或任何持久化状态。
+func (s *service) submitGenerate(ctx context.Context, runtime canvascommand.Context, p *plan.Plan, opIndex map[string]int, op plan.Op) (string, error) {
+	if s.c.Generate == nil {
+		return "", fmt.Errorf("生成端口未注入")
+	}
+	command := op.Source
+	if op.RefOpID != "" {
+		nodeID, err := s.resolveRefNode(ctx, runtime, p, opIndex, op)
+		if err != nil {
+			return "", err
+		}
+		command = strings.ReplaceAll(command, "@new", nodeID)
+	}
+	genCall := canvascommand.Call{ID: op.ID, Tool: "canvas", Command: command}
+	result, err := s.c.Generate.SubmitGenerate(ctx, runtime, genCall, refCallFor(p, op.RefOpID))
+	if err != nil {
+		return "", err
+	}
+	return execute.Text(result), nil
+}
+
+func refCallFor(p *plan.Plan, refOpID string) *canvascommand.Call {
+	if refOpID == "" || p == nil {
+		return nil
+	}
+	for index := range p.Ops {
+		if p.Ops[index].ID == refOpID {
+			return &canvascommand.Call{ID: p.Ops[index].ID, Tool: "canvas", Command: p.Ops[index].Source}
+		}
+	}
+	return nil
+}
+
+func (s *service) resolveRefNode(ctx context.Context, runtime canvascommand.Context, p *plan.Plan, opIndex map[string]int, op plan.Op) (string, error) {
+	if s.c.NodeRef == nil {
+		return "", fmt.Errorf("节点引用端口未注入，run @new 无法解析目标节点")
+	}
+	if nodeID := s.c.NodeRef.CreatedNodeID(op.RefOpID); nodeID != "" {
+		return nodeID, nil
+	}
+	index, ok := opIndex[op.RefOpID]
+	if !ok {
+		return "", fmt.Errorf("run @new 引用的前序 op %s 不存在", op.RefOpID)
+	}
+	refOp := p.Ops[index]
+	nodeID, err := s.c.NodeRef.ResolveCreatedNode(ctx, runtime, canvascommand.Call{ID: refOp.ID, Tool: "canvas", Command: refOp.Source})
+	if err != nil {
+		return "", err
+	}
+	if nodeID == "" {
+		return "", fmt.Errorf("前序 %s 没有产出节点，run @new 未提交", op.RefOpID)
+	}
+	return nodeID, nil
+}
+
+// attachGenerateDetails 给 generate op 的审批卡补数量、模型与预估报价。
+// Summary / opId / 审批状态机仍由 gate.ApprovalItems 决定，这里只补 Details。
+func (s *service) attachGenerateDetails(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call, p *plan.Plan, preview *canvascommand.Preview) error {
+	if s.c.Generate == nil {
+		return nil
+	}
+	index := map[string]int{}
+	for i := range p.Ops {
+		index[p.Ops[i].ID] = i
+	}
+	for i := range preview.Items {
+		op, ok := opByID(p.Ops, preview.Items[i].OpID)
+		if !ok || op.Effect != canvascommand.EffectGenerate {
+			continue
+		}
+		var ref *canvascommand.Call
+		if op.RefOpID != "" {
+			if refIndex, exists := index[op.RefOpID]; exists {
+				ref = &canvascommand.Call{ID: p.Ops[refIndex].ID, Tool: call.Tool, Command: p.Ops[refIndex].Source}
+			}
+		}
+		gen, err := s.c.Generate.PrepareGenerate(ctx, runtime, canvascommand.Call{ID: op.ID, Tool: call.Tool, Command: op.Source}, ref)
+		if err != nil {
+			return err
+		}
+		preview.Items[i].Details = append([]string{}, gen.Details...)
+	}
+	return nil
+}
+
+func opByID(ops []plan.Op, id string) (plan.Op, bool) {
+	for _, op := range ops {
+		if op.ID == id {
+			return op, true
+		}
+	}
+	return plan.Op{}, false
 }
 
 func callCommand(call canvascommand.Call) (string, error) {

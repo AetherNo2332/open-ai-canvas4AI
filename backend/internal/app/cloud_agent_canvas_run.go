@@ -50,31 +50,55 @@ func cloudAgentCanvasRunStep(call cloudAgentCall) (canvasCommandStep, bool, erro
 	return *run, true, nil
 }
 
-func cloudAgentCanvasRunBatchArgs(repo *repository.Repository, userID, canvasID string, call cloudAgentCall) (cloudAgentMediaBatchArgs, bool, error) {
+func cloudAgentCanvasRunBatchArgs(repo *repository.Repository, userID, canvasID string, call cloudAgentCall) (cloudAgentMediaBatchArgs, map[string]any, error) {
 	step, ok, err := cloudAgentCanvasRunStep(call)
 	if err != nil || !ok {
-		return cloudAgentMediaBatchArgs{}, ok, err
+		return cloudAgentMediaBatchArgs{}, nil, err
 	}
 	runArgs, err := canvasRunParseArgs(step.Args)
 	if err != nil {
-		return cloudAgentMediaBatchArgs{}, true, err
+		return cloudAgentMediaBatchArgs{}, nil, err
 	}
 	canvas, _, doc, err := repo.CanvasDocumentMap(userID, canvasID)
 	if err != nil {
-		return cloudAgentMediaBatchArgs{}, true, err
+		return cloudAgentMediaBatchArgs{}, nil, err
 	}
 	var envelope struct {
 		SnapshotHash string `json:"snapshotHash"`
 	}
 	_ = decodeCloudAgentJSONObject(call.Function.Arguments, &envelope)
 	if envelope.SnapshotHash != "" && envelope.SnapshotHash != cloudAgentCanvasHash(doc) {
-		return cloudAgentMediaBatchArgs{}, true, cloudAgentFieldError("snapshotHash", "stale_snapshot", "画布已变化，本次 run 未提交；请重新读取画布")
+		return cloudAgentMediaBatchArgs{}, nil, cloudAgentFieldError("snapshotHash", "stale_snapshot", "画布已变化，本次 run 未提交；请重新读取画布")
 	}
-	fs := newCanvasCommandFS(canvasID, doc, canvas.Revision)
+	args, err := canvasRunBatchArgsFromDoc(canvasID, canvas.Revision, doc, runArgs)
+	return args, doc, err
+}
+
+// canvasRunArgsForCall 解析一条 run 命令的开关参数；run 已是门面计划里的普通 op，
+// 这里只做参数归一化，不再限制「一次调用只能一条 run」。
+func canvasRunArgsForCall(call cloudAgentCall) (canvasRunArgs, error) {
+	step, ok, err := cloudAgentCanvasRunStep(call)
+	if err != nil {
+		return canvasRunArgs{}, err
+	}
+	if !ok {
+		return canvasRunArgs{}, nil
+	}
+	return canvasRunParseArgs(step.Args)
+}
+
+func canvasRunBatchArgsFromDoc(canvasID string, revision int64, doc map[string]any, runArgs canvasRunArgs) (cloudAgentMediaBatchArgs, error) {
+	fs := newCanvasCommandFS(canvasID, doc, revision)
 	targets, mode, err := canvasRunTargets(fs, runArgs)
 	if err != nil {
-		return cloudAgentMediaBatchArgs{}, true, err
+		return cloudAgentMediaBatchArgs{}, err
 	}
+	return canvasRunBatchArgsFromEntries(targets, mode, runArgs)
+}
+
+// canvasRunBatchArgsFromEntries 把已寻址的节点换算成批次参数。@new 的目标节点
+// 来自 new 的声明，同样走这里，保证独立 run 与 new --run 共用一份报价口径。
+func canvasRunBatchArgsFromEntries(targets []canvasCommandNode, mode string, runArgs canvasRunArgs) (cloudAgentMediaBatchArgs, error) {
 	args := cloudAgentMediaBatchArgs{
 		Mode: mode, Concurrency: runArgs.Concurrency, Canary: runArgs.Canary, MaxRetries: runArgs.MaxRetries,
 	}
@@ -82,10 +106,10 @@ func cloudAgentCanvasRunBatchArgs(repo *repository.Repository, userID, canvasID 
 	for _, entry := range targets {
 		nodeOptions, duration, err := canvasRunNodeOptions(entry)
 		if err != nil {
-			return cloudAgentMediaBatchArgs{}, true, err
+			return cloudAgentMediaBatchArgs{}, err
 		}
 		if err := options.merge(nodeOptions, entry.Path); err != nil {
-			return cloudAgentMediaBatchArgs{}, true, err
+			return cloudAgentMediaBatchArgs{}, err
 		}
 		args.Items = append(args.Items, struct {
 			NodeID   string `json:"nodeId"`
@@ -97,9 +121,9 @@ func cloudAgentCanvasRunBatchArgs(repo *repository.Repository, userID, canvasID 
 	args.Size, args.Quality, args.ImageResolution = options.Size, options.Quality, options.ImageResolution
 	args.VideoGenerateAudio = options.GenerateAudio
 	if err := canvasRunValidateBatchArgs(args); err != nil {
-		return cloudAgentMediaBatchArgs{}, true, err
+		return cloudAgentMediaBatchArgs{}, err
 	}
-	return args, true, nil
+	return args, nil
 }
 
 func canvasRunParseArgs(raw []string) (canvasRunArgs, error) {

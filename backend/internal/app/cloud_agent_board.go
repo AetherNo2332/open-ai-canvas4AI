@@ -565,7 +565,7 @@ func applyCloudAgentBuildBoard(repo *repository.Repository, userID, canvasID str
 		result = map[string]any{
 			"canvasId": canvasID, "snapshotHash": cloudAgentCanvasHash(plan.Document), "beforeSnapshotHash": plan.BeforeHash,
 			"summary": cloudAgentBoardSummary(plan), "counts": plan.Counts, "assetNodeIds": plan.Assets, "rows": plan.Rows,
-			"next": "先用 canvas_preflight 体检资产与关键帧（mode=image），再用 generate_media_batch 分批生成：资产 → 关键帧 → 视频",
+			"next": "先用 canvas_preflight 体检资产与关键帧（mode=image），再用 canvas 的 run 分批生成：资产 → 关键帧 → 视频",
 		}
 		if len(plan.Missing) > 0 {
 			result["missingPrompts"] = plan.Missing

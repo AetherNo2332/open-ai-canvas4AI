@@ -60,7 +60,7 @@ func sortedCloudAgentIDs(ids []string) []string {
 
 const (
 	cloudAgentPromptCacheSchemaVersion = "cloud-agent-prompt-cache/v2"
-	cloudAgentToolSchemaVersion        = "cloud-agent-tools/v30"
+	cloudAgentToolSchemaVersion        = "cloud-agent-tools/v31"
 )
 
 func cloudAgentPromptCacheIdentity(req CloudAgentRequest, policy cloudAgentPolicySnapshot) string {
@@ -288,7 +288,7 @@ func cloudAgentToolAllowed(req CloudAgentRequest, name string) bool {
 // cloudAgentWrite 表示"需要审批的写入类工具"：它会改变用户可见状态，因此按权限模式进入
 // 审批链。媒体生成继续走独立的审批与计费。
 func cloudAgentWrite(name string) bool {
-	if name == "canvas_build_board" || name == "generate_media_batch" || name == "canvas_undo" || name == "canvas_redo" || name == "canvas_bind_asset" {
+	if name == "canvas_build_board" || name == "canvas_undo" || name == "canvas_redo" || name == "canvas_bind_asset" {
 		return true
 	}
 	// director 按名字判定为写，具体调用用 cloudAgentWriteCall 按 action 放过 read。

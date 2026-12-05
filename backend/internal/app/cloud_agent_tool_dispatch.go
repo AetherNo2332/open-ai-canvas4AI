@@ -50,7 +50,7 @@ func cloudAgentCallWithServerToken(state *cloudAgentRuntime, call cloudAgentCall
 		return call, nil
 	}
 	tokenKey := cloudAgentTokenKeyName(key)
-	if call.Function.Name == "generate_media" || call.Function.Name == "generate_media_batch" {
+	if call.Function.Name == "generate_media" {
 		tokenKey = "mediasnapshothash"
 	}
 	value := state.ServerSnapshotHashes[tokenKey]
@@ -107,7 +107,17 @@ func (s *Service) executeCloudAgentToolCallAttempt(run *model.CloudAgentExecutio
 	if err != nil {
 		return s.recordCloudAgentToolReceipt(run, state, call, nil, err)
 	}
-	return s.dispatchRegisteredAgentTool(run, state, call, allowed)
+	err = s.dispatchRegisteredAgentTool(run, state, call, allowed)
+	s.startGenerateBatchRunnerAfterDispatch(run, state, call, err)
+	return err
+}
+
+// startGenerateBatchRunnerAfterDispatch 在检查点事务提交后启动 canvas run 的
+// 批次执行器；持有数据库写锁时不能把后台提交带进事务。
+func (s *Service) startGenerateBatchRunnerAfterDispatch(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, dispatchErr error) {
+	if dispatchErr == nil && state.MediaBatch.active() && state.MediaBatch.CallID == call.ID {
+		s.startCloudAgentMediaBatchRunner(run.UserID, run.ID)
+	}
 }
 
 // routeCloudAgentToolCall 检查只读限制、分镜执行器和审批闸门；都不命中时交给已准入调用的执行路径。
@@ -149,42 +159,16 @@ func (s *Service) routeCloudAgentReadOnlyCall(run *model.CloudAgentExecution, st
 	return nil, false
 }
 
-// routeCloudAgentSpecialCall 处理复用独立执行器的工具（canvas run、storyboard）。
+// routeCloudAgentSpecialCall 处理复用独立执行器的工具（storyboard）。
 func (s *Service) routeCloudAgentSpecialCall(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool) (error, bool) {
-	// canvas run 展开为现有 generate_media_batch：审批、报价、并发、逐条回写和
-	// 取消/重试都复用同一套批次状态机，不另建任务提交路径。
-	if allowed && call.Function.Name == "canvas" && state.Approval == nil {
-		if handled, err := s.requestCloudAgentCanvasRunApproval(run, state, call); handled {
-			return err, true
-		}
-	}
 	if allowed && call.Function.Name == "storyboard" {
 		return s.executeCloudAgentStoryboard(run, state, call), true
 	}
 	return nil, false
 }
 
-// requestCloudAgentCanvasRunApproval 只把 run 寻址展开成批次参数；其余命令返回 handled=false。
-func (s *Service) requestCloudAgentCanvasRunApproval(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall) (bool, error) {
-	_, hasRun, err := cloudAgentCanvasRunStep(call)
-	if err != nil {
-		return true, s.recordCloudAgentToolReceipt(run, state, call, nil, err)
-	}
-	if !hasRun {
-		return false, nil
-	}
-	batchArgs, _, err := cloudAgentCanvasRunBatchArgs(s.repo, run.UserID, state.Request.CanvasID, call)
-	if err != nil {
-		return true, s.recordCloudAgentToolReceipt(run, state, call, nil, err)
-	}
-	return true, s.requestCloudAgentMediaBatchApprovalWithArgs(run, state, call, batchArgs)
-}
-
 // routeCloudAgentApprovalCall 是普通写工具、媒体工具和计划工具的审批闸门。
 func (s *Service) routeCloudAgentApprovalCall(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool) (error, bool) {
-	if allowed && call.Function.Name == "generate_media_batch" && state.Approval == nil {
-		return s.requestCloudAgentMediaBatchApproval(run, state, call), true
-	}
 	mediaTool := call.Function.Name == "generate_media"
 	destructiveCanvas := cloudAgentCanvasCommandDestructiveCall(call)
 	if allowed && cloudAgentWriteCall(call) && (state.Request.PermissionMode == "request_approval" || mediaTool || destructiveCanvas) && state.Approval == nil {
@@ -209,9 +193,6 @@ func cloudAgentCanvasCommandDestructiveCall(call cloudAgentCall) bool {
 // executeCloudAgentAdmittedToolCall 执行已过审批闸门的调用：已批准的媒体生成、导演台预览和子代理创建在检查点事务外执行，
 // 其余工具在检查点事务里执行。
 func (s *Service) executeCloudAgentAdmittedToolCall(run *model.CloudAgentExecution, state *cloudAgentRuntime, call cloudAgentCall, allowed bool) error {
-	if allowed && state.MediaBatch != nil && state.Approval != nil && state.Approval.Decision == "approve" && state.MediaBatch.CallID == call.ID {
-		return s.startCloudAgentMediaBatch(run, state, call)
-	}
 	if allowed && call.Function.Name == "media_batch_control" {
 		return s.advanceCloudAgentMediaBatchControl(run, state, call)
 	}
@@ -511,8 +492,19 @@ func (s *Service) settleCloudAgentToolResult(tc *cloudAgentToolCheckpoint, curre
 	if toolErr != nil && !cloudAgentToolErrorIsBusiness(toolErr) {
 		return toolErr
 	}
+	// run 提交的批次在后台执行：本工具调用保持 pending，不提前发回执。
+	// 批次完成或试跑结束时由 finishCloudAgentMediaBatchPhase 写入最终结果并推进游标。
+	if cloudAgentGenerateBatchPending(state, call) {
+		return saveCloudAgentToolCheckpoint(current, state, outcome)
+	}
 	cloudAgentRecordToolResult(current, state, call, result, toolErr)
 	return saveCloudAgentToolCheckpoint(current, state, outcome)
+}
+
+// cloudAgentGenerateBatchPending 识别 canvas run 已把批次推进到执行中、
+// 需要把当前工具调用保留为待完成的场景。
+func cloudAgentGenerateBatchPending(state *cloudAgentRuntime, call cloudAgentCall) bool {
+	return state != nil && call.Function.Name == "canvas" && state.MediaBatch.active() && state.MediaBatch.CallID == call.ID
 }
 
 // saveCloudAgentToolCheckpoint 是检查点事务里唯一的成功保存出口：只有工具无错、

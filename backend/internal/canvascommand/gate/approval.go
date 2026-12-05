@@ -82,11 +82,12 @@ func ApprovalItems(ops []plan.Op) []canvascommand.PreviewItem {
 }
 
 // AttachOpIDs 把稳定 op-N 贴到 4AI 预览明细上，按写操作在计划中的顺序一一对应。
-// 4AI 预览只列 sensitive 写步骤，不含读与管道过滤段，因此要与同序写 op 对齐。
+// 4AI 预览只列画布字段写步骤，不含读、管道过滤段与 generate op，因此要与同序的
+// 非 generate 写 op 对齐；generate 卡由 EnsureItems 按计划顺序补齐。
 func AttachOpIDs(ops []plan.Op, items []canvascommand.PreviewItem) []canvascommand.PreviewItem {
 	writes := make([]plan.Op, 0, len(items))
 	walk(ops, func(op plan.Op) {
-		if RequiresApproval(op.Effect) {
+		if RequiresApproval(op.Effect) && op.Effect != canvascommand.EffectGenerate {
 			writes = append(writes, op)
 		}
 	})
@@ -96,6 +97,30 @@ func AttachOpIDs(ops []plan.Op, items []canvascommand.PreviewItem) []canvascomma
 			item.OpID = writes[index].ID
 		}
 		out = append(out, item)
+	}
+	return out
+}
+
+// EnsureItems 把审批卡按计划顺序整理：4AI 预览已有的卡片保留其展示内容，
+// 缺卡的需审批 op（典型是 generate）用 gate.ApprovalItems 补一张。这样
+// `run && edit` 这类 run 在前、字段写在后 的命令也不会把卡片错配到 op。
+func EnsureItems(ops []plan.Op, items []canvascommand.PreviewItem) []canvascommand.PreviewItem {
+	byID := make(map[string]canvascommand.PreviewItem, len(items))
+	extra := make([]canvascommand.PreviewItem, 0)
+	for _, item := range items {
+		if item.OpID == "" {
+			extra = append(extra, item)
+			continue
+		}
+		byID[item.OpID] = item
+	}
+	out := extra
+	for _, fallback := range ApprovalItems(ops) {
+		if item, ok := byID[fallback.OpID]; ok {
+			out = append(out, item)
+			continue
+		}
+		out = append(out, fallback)
 	}
 	return out
 }

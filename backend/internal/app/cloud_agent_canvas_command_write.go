@@ -123,6 +123,13 @@ func prepareCloudAgentCanvasCommandPlan(repo *repository.Repository, userID, can
 		if err != nil {
 			return nil, err
 		}
+		if step.Name == "run" {
+			// 生成 op 不写画布字段：审批卡与提交由 canvascommand 的 GeneratePort
+			// 负责，这里只把它计为本次命令的一个写步骤。
+			plan.WriteCount++
+			plan.Steps = append(plan.Steps, map[string]any{"command": step.Name, "write": true, "generate": true})
+			continue
+		}
 		if step.sensitive() {
 			if context.RequireRead || context.Ledger != nil {
 				if err := canvasCommandVerifyStepRead(context.Ledger, doc, canvas.Revision, fs, step); err != nil {
@@ -419,6 +426,8 @@ func canvasCommandNewArgs(args []string) (scopeID, workflowID, nodeType, title, 
 				prompt = args[index+1]
 				index++
 			}
+		case "--run":
+			// 无值布尔开关：编译出口据此展开 run @new；写入路径只接受并忽略。
 		default:
 			rest = append(rest, args[index])
 		}

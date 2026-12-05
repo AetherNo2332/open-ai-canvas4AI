@@ -59,3 +59,18 @@ func TestGateAttachOpIDsKeepsOrder(t *testing.T) {
 		t.Fatalf("op-N 未按顺序贴到预览卡: %#v", attached)
 	}
 }
+
+func TestGateEnsureItemsKeepsPlanOrderWhenRunPrecedesWrites(t *testing.T) {
+	ops := []plan.Op{
+		{ID: "op-1", Name: "run", Effect: canvascommand.EffectGenerate},
+		{ID: "op-2", Name: "edit", Effect: canvascommand.EffectDataWrite},
+	}
+	items := AttachOpIDs(ops, []canvascommand.PreviewItem{{Operation: "edit", Summary: "写字段"}})
+	if len(items) != 1 || items[0].OpID != "op-2" {
+		t.Fatalf("4AI 预览必须贴到字段写 op，而不是 generate op: %#v", items)
+	}
+	ordered := EnsureItems(ops, items)
+	if len(ordered) != 2 || ordered[0].OpID != "op-1" || ordered[0].Summary != "提交生成式任务" || ordered[1].OpID != "op-2" {
+		t.Fatalf("审批卡必须按计划顺序补齐 generate 卡: %#v", ordered)
+	}
+}

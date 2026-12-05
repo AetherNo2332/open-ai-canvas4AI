@@ -108,6 +108,7 @@ func (r *Runner) Run(ctx context.Context, p *plan.Plan, state *plan.PlanState) (
 			step.Status = plan.StatusRejected
 			state.Record(op.ID, plan.StatusRejected, "")
 			results = append(results, step)
+			previousFailed = true
 			state.Cursor = index + 1
 			continue
 		}

@@ -19,11 +19,8 @@ func (c *cloudAgentToolCompiler) addBatchProductionTools() {
 			}},
 		}
 	}
-	batch := batchProperties()
-	batch["concurrency"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 10, "description": "默认3，受账号同时任务上限约束"}
-	batch["canary"] = map[string]any{"type": "boolean", "description": "先试跑第1条，回执后用 media_batch_control 放行"}
-	batch["maxRetriesPerItem"] = map[string]any{"type": "integer", "minimum": 0, "maximum": cloudAgentMediaBatchMaxRetries, "description": "默认1"}
-	c.add("generate_media_batch", cloudAgentToolText("generate_media_batch"), batch, "mode", "items")
+	// 批量生成不再有独立工具：模型面只留 canvas 的 run 子命令（含 new --run）。
+	// media_batch_control 保留为画布外控制面（canary 放行、重试、取消、进度）。
 	c.add("media_batch_control", cloudAgentToolText("media_batch_control"), map[string]any{
 		"action": map[string]any{"type": "string", "enum": []string{"continue", "retry", "cancel", "status"}},
 		"items": map[string]any{"type": "array", "maxItems": cloudAgentMediaBatchMaxItems, "items": map[string]any{

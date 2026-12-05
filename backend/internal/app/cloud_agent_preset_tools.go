@@ -122,10 +122,11 @@ func cloudAgentPresetContains(names []string, want string) bool {
 }
 
 // cloudAgentRetiredToolName 仅标识有明确迁移去向的旧工具名。
-// Skill 读取已迁至 Worker 原生 read，旧 subagent 运行机制已退役。
+// Skill 读取已迁至 Worker 原生 read，旧 subagent 运行机制已退役；
+// generate_media_batch 已并入 canvas 的 run 子命令（含 new --run）。
 func cloudAgentRetiredToolName(name string) bool {
 	switch name {
-	case "spawn_subagent", "wait_subagents", "message_subagent", "subagent_status", "send_parent_message", "finish_subagent", "skill_read_file", "skill_search":
+	case "spawn_subagent", "wait_subagents", "message_subagent", "subagent_status", "send_parent_message", "finish_subagent", "skill_read_file", "skill_search", "generate_media_batch":
 		return true
 	}
 	return false

@@ -14,9 +14,11 @@ import (
 type testCatalog struct{}
 
 func (testCatalog) Known(name string) bool {
-	return name == "cat" || name == "edit" || name == "head" || name == "sed"
+	return name == "cat" || name == "edit" || name == "head" || name == "sed" || name == "new" || name == "run"
 }
-func (testCatalog) Sensitive(name string) bool   { return name == "edit" }
+func (testCatalog) Sensitive(name string) bool {
+	return name == "edit" || name == "new" || name == "run"
+}
 func (testCatalog) Destructive(name string) bool { return false }
 func (testCatalog) ReadNames() []string          { return []string{"cat", "head"} }
 func (testCatalog) Action(name string) string    { return name }
@@ -197,4 +199,140 @@ func TestFacadeReadRejectsUnsupportedFilter(t *testing.T) {
 	if !strings.Contains(err.Error(), "不支持的管道过滤器") {
 		t.Fatalf("错误必须指出不支持的过滤器：%v", err)
 	}
+}
+
+type runCompiler struct{}
+
+func (runCompiler) Compile(command string) ([]canvascommand.CompiledStep, error) {
+	return []canvascommand.CompiledStep{
+		{Name: "new", Source: "new video 雨夜"},
+		{Name: "run", Source: "run @new", Args: []string{"@new"}, Connector: "&&", BindPrev: true},
+	}, nil
+}
+
+type testGenerate struct {
+	prepared  int
+	submitted []string
+}
+
+func (g *testGenerate) PrepareGenerate(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call, ref *canvascommand.Call) (canvascommand.GeneratePreview, error) {
+	g.prepared++
+	return canvascommand.GeneratePreview{Details: []string{"条目：1", "预估：5 积分"}}, nil
+}
+
+func (g *testGenerate) SubmitGenerate(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call, ref *canvascommand.Call) (any, error) {
+	g.submitted = append(g.submitted, call.Command)
+	return map[string]any{"output": "submitted"}, nil
+}
+
+type testNodeRef struct{ id string }
+
+func (n testNodeRef) CreatedNodeID(callID string) string { return n.id }
+func (n testNodeRef) ResolveCreatedNode(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call) (string, error) {
+	return n.id, nil
+}
+
+type testWriteFail struct{ testWrite }
+
+func (w *testWriteFail) Write(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call) (any, error) {
+	w.calls++
+	if call.Command == "new video 雨夜" {
+		return nil, fmt.Errorf("new 失败")
+	}
+	return "wrote", nil
+}
+
+func generateContainer(write canvascommand.WritePort, gen canvascommand.GeneratePort, nodeID string) Container {
+	return Container{
+		Compiler: runCompiler{}, Catalog: testCatalog{}, Freshness: testFreshness{revision: 7},
+		Write: write, Generate: gen, NodeRef: testNodeRef{id: nodeID},
+		ExpectedFreshnessVersion: 6,
+	}
+}
+
+func approvedPlanState() *plan.PlanState {
+	state := &plan.PlanState{PlanID: "call-1"}
+	state.Decide("op-1", "approve")
+	state.Decide("op-2", "approve")
+	return state
+}
+
+func TestFacadeRunBecomesGenerateOpBoundToNew(t *testing.T) {
+	write, gen := &testWrite{}, &testGenerate{}
+	f := New(generateContainer(write, gen, "video-7"))
+	call := canvascommand.Call{ID: "call-1", Arguments: json.RawMessage(`{"command":"new video 雨夜"}`)}
+	p, err := f.Compile(context.Background(), call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Ops) != 2 || p.Ops[0].Effect != canvascommand.EffectDataWrite || p.Ops[1].Effect != canvascommand.EffectGenerate {
+		t.Fatalf("run 必须是 generate op：%#v", p.Ops)
+	}
+	if p.Ops[1].RefOpID != p.Ops[0].ID {
+		t.Fatalf("run @new 必须绑定前序 new op：%#v", p.Ops[1])
+	}
+	runtime := canvascommand.Context{UserID: "u", CanvasID: "c", Freshness: &canvascommand.Freshness{Version: 6, Revision: 7}}
+	if _, _, err := f.Execute(context.Background(), runtime, call, approvedPlanState()); err != nil {
+		t.Fatal(err)
+	}
+	if write.calls != 1 {
+		t.Fatalf("new must execute once, got %d", write.calls)
+	}
+	if len(gen.submitted) != 1 || gen.submitted[0] != "run video-7" {
+		t.Fatalf("run @new must resolve the in-memory nodeID: %v", gen.submitted)
+	}
+}
+
+func TestFacadeGenerateSkippedWhenNewFails(t *testing.T) {
+	write, gen := &testWriteFail{}, &testGenerate{}
+	f := New(generateContainer(write, gen, "video-7"))
+	call := canvascommand.Call{ID: "call-1", Arguments: json.RawMessage(`{"command":"new video 雨夜"}`)}
+	runtime := canvascommand.Context{UserID: "u", CanvasID: "c", Freshness: &canvascommand.Freshness{Version: 6, Revision: 7}}
+	if _, _, err := f.Execute(context.Background(), runtime, call, approvedPlanState()); err == nil {
+		t.Fatal("new 失败必须让整条命令失败")
+	}
+	if len(gen.submitted) != 0 {
+		t.Fatalf("new 失败后 && 必须短路，实际提交 %v", gen.submitted)
+	}
+}
+
+func TestFacadePrepareApprovalFillsGenerateDetails(t *testing.T) {
+	write, gen := &testWrite{}, &testGenerate{}
+	container := generateContainer(write, gen, "video-7")
+	container.Preview = testPreview{}
+	f := New(container)
+	call := canvascommand.Call{ID: "call-1", Arguments: json.RawMessage(`{"command":"new video 雨夜"}`)}
+	preview, state, err := f.PrepareApproval(context.Background(), canvascommand.Context{}, call, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state == nil || len(gateTargets(preview.Items)) != 2 {
+		t.Fatalf("new --run 必须出两张审批卡：%#v", preview.Items)
+	}
+	found := false
+	for _, item := range preview.Items {
+		if item.Operation == "run" && item.Summary == "提交生成式任务" && len(item.Details) == 2 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("generate 卡缺少数量/报价详情：%#v", preview.Items)
+	}
+	if gen.prepared != 1 {
+		t.Fatalf("generate 审批必须调用 PrepareGenerate，实际 %d", gen.prepared)
+	}
+}
+
+type testPreview struct{}
+
+func (testPreview) Prepare(ctx context.Context, runtime canvascommand.Context, call canvascommand.Call) (canvascommand.Preview, error) {
+	return canvascommand.Preview{Kind: "canvas_mutation", Title: "确认画布命令写入", Items: []canvascommand.PreviewItem{{Operation: "new", NodeTitle: "雨夜"}}}, nil
+}
+
+func gateTargets(items []canvascommand.PreviewItem) []string {
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.OpID)
+	}
+	return out
 }

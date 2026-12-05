@@ -62,6 +62,7 @@ type Context struct {
 type PreviewItem struct {
 	OpID      string   `json:"opId,omitempty"`
 	Operation string   `json:"operation"`
+	NodeID    string   `json:"nodeId,omitempty"`
 	NodeTitle string   `json:"nodeTitle,omitempty"`
 	Summary   string   `json:"summary,omitempty"`
 	Details   []string `json:"details,omitempty"`
@@ -101,7 +102,10 @@ type CompiledStep struct {
 	Connector string   `json:"connector,omitempty"`
 	// Number 是 4AI 词法层从 -n 抽出的行号标志；过滤器需要它才能正确
 	// 兑现 `cat -n | head` / `grep -n` 的语义。
-	Number   bool           `json:"number,omitempty"`
+	Number bool `json:"number,omitempty"`
+	// BindPrev 标记编译器展开出的 run @new：它引用同一计划内紧邻前序
+	// new op 运行期产出的真实 nodeID。该引用只在执行器内存态解析。
+	BindPrev bool           `json:"bindPrev,omitempty"`
 	Pipeline []CompiledStep `json:"pipeline,omitempty"`
 }
 
@@ -144,6 +148,28 @@ type WritePort interface {
 // PreviewPort 复用 4AI 的 resolveCloudAgentCanvasCommandApproval。
 type PreviewPort interface {
 	Prepare(ctx context.Context, runtime Context, call Call) (Preview, error)
+}
+
+// GeneratePreview 是生成 op 的审批卡细节：条目数、模型名、规格与预估报价。
+// 它只补 Details；卡片的 Summary / opId / 审批状态机仍由 gate 决定。
+type GeneratePreview struct {
+	Details []string
+}
+
+// GeneratePort 把 run op 接到 4AI 既有媒体批次状态机。Prepare 只做不扣费的
+// 准入与报价；Submit 在批准后（或 auto 模式）才开始提交批次。ref 是展开出的
+// run @new 绑定的前序 new op（独立 run 时为 nil）。
+type GeneratePort interface {
+	PrepareGenerate(ctx context.Context, runtime Context, call Call, ref *Call) (GeneratePreview, error)
+	SubmitGenerate(ctx context.Context, runtime Context, call Call, ref *Call) (any, error)
+}
+
+// NodeRefPort 报告前序 new op 在本次执行里真实产出的 nodeID。它只存在于单次
+// Execute 的内存态，绝不进入 PlanState / StateJSON / 持久化 DB；恢复场景下
+// 按 new 的声明在画布上重新定位同一个节点，不持久化任何 ID 绑定。
+type NodeRefPort interface {
+	CreatedNodeID(callID string) string
+	ResolveCreatedNode(ctx context.Context, runtime Context, call Call) (string, error)
 }
 
 // FilterPort 让 Pipeline 过滤段仍按 4AI 的文本工具口径执行（head/tail/grep/wc）。

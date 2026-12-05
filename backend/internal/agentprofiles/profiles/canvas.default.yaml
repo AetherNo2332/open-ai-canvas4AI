@@ -31,7 +31,6 @@ tools:
     - canvas_apply_ops
     - canvas_arrange_nodes
     - generate_media
-    - generate_media_batch
     - media_batch_control
     - canvas_build_board
     - canvas_preflight

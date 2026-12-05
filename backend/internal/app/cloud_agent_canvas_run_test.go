@@ -70,7 +70,7 @@ func canvasRunCall(t *testing.T, command, snapshotHash string) cloudAgentCall {
 func canvasRunStart(t *testing.T, s *Service, call cloudAgentCall, maxGenerations int) (*model.CloudAgentExecution, cloudAgentRuntime) {
 	t.Helper()
 	req := agentTestRequest()
-	req.PermissionMode = "auto"
+	req.PermissionMode = "request_approval"
 	req.Budget.MaxGenerationTasks = maxGenerations
 	req.Budget.MaxVideoSeconds = 60
 	root, err := s.CreateCloudAgentRun("user", req, "")
@@ -139,9 +139,9 @@ func TestCanvasRunComposesFieldReferencesAndTextOrder(t *testing.T) {
 func TestCanvasRunExpandsToBatchWithNodeSpec(t *testing.T) {
 	s, _, hash := canvasRunFixture(t)
 	call := canvasRunCall(t, "run ./submap-1/video-1/ ./submap-2/video-1/", hash)
-	args, ok, err := cloudAgentCanvasRunBatchArgs(s.repo, "user", "agent-canvas", call)
-	if err != nil || !ok {
-		t.Fatalf("run should expand: ok=%v err=%v", ok, err)
+	args, _, err := cloudAgentCanvasRunBatchArgs(s.repo, "user", "agent-canvas", call)
+	if err != nil {
+		t.Fatalf("run should expand: %v", err)
 	}
 	if args.Mode != "video" || args.ChannelID != "channel" || args.ChannelModelKey != "seedance-test" || args.Size != "9:16" || args.Quality != "720" {
 		t.Fatalf("node generation spec not carried: %+v", args)
@@ -157,9 +157,9 @@ func TestCanvasRunExpandsToBatchWithNodeSpec(t *testing.T) {
 func TestCanvasRunGlobAndBatchFlags(t *testing.T) {
 	s, _, hash := canvasRunFixture(t)
 	call := canvasRunCall(t, "run --glob './*/video-1/' --mode video --concurrency 2 --max-retries 2 --canary", hash)
-	args, ok, err := cloudAgentCanvasRunBatchArgs(s.repo, "user", "agent-canvas", call)
-	if err != nil || !ok {
-		t.Fatalf("glob run should expand: ok=%v err=%v", ok, err)
+	args, _, err := cloudAgentCanvasRunBatchArgs(s.repo, "user", "agent-canvas", call)
+	if err != nil {
+		t.Fatalf("glob run should expand: %v", err)
 	}
 	if len(args.Items) != 2 || args.Items[0].NodeID != "submap-1__video-1" || args.Items[1].NodeID != "submap-2__video-1" {
 		t.Fatalf("glob selected wrong targets: %+v", args.Items)
@@ -169,17 +169,15 @@ func TestCanvasRunGlobAndBatchFlags(t *testing.T) {
 	}
 }
 
-func TestCanvasRunRejectsMixedCommandsAndStaleSnapshot(t *testing.T) {
-	s, _, hash := canvasRunFixture(t)
-	mixed := canvasRunCall(t, "run ./submap-1/video-1/ && rm ./submap-1__text-1", hash)
-	if _, _, err := cloudAgentCanvasRunBatchArgs(s.repo, "user", "agent-canvas", mixed); err == nil || !strings.Contains(err.Error(), "只能有一条 run") {
-		t.Fatalf("mixed run must be rejected: %v", err)
-	}
+func TestCanvasRunRejectsStaleSnapshot(t *testing.T) {
+	s, _, _ := canvasRunFixture(t)
+	// run 已是门面计划的普通 op：复合命令不再被拒绝，模型令牌仍由契约拒绝。
 	stale := canvasRunCall(t, "run ./submap-1/video-1/", "")
 	stale.Function.Arguments = `{"command":"run ./submap-1/video-1/","snapshotHash":"stale-hash"}`
 	if err := validateCloudAgentToolArguments(workflowTool(t, "canvas"), stale.Function.Arguments); err == nil {
 		t.Fatal("模型令牌必须被契约拒绝")
 	}
+	_ = s
 }
 
 func TestCanvasRunApprovalSubmitsAndWritesBackPerSubmap(t *testing.T) {
@@ -198,8 +196,14 @@ func TestCanvasRunApprovalSubmitsAndWritesBackPerSubmap(t *testing.T) {
 	if err != nil || waiting.Status != "waiting_approval" || waiting.Approval == nil {
 		t.Fatalf("run should wait for one approval: status=%v err=%v", waiting.Status, err)
 	}
-	if waiting.Approval.Call.Function.Name != "canvas" || waiting.Approval.Preview.Kind != "media_batch" || len(waiting.Approval.Preview.Items) != 2 {
+	if waiting.Approval.Call.Function.Name != "canvas" || waiting.Approval.Preview.Kind != "canvas_mutation" || len(waiting.Approval.Preview.Items) != 1 {
 		t.Fatalf("run approval identity wrong: %#v", waiting.Approval)
+	}
+	// 4AI 审批状态机要求逐 op 决策后才能整卡放行；generate op 也走同一状态机。
+	for _, item := range waiting.Approval.Preview.Items {
+		if err := s.DecideCloudAgentOpApproval("user", run.ID, waiting.Approval.ID, item.OpID, "approve", ""); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := s.DecideCloudAgentApproval("user", run.ID, waiting.Approval.ID, "approve", ""); err != nil {
 		t.Fatal(err)

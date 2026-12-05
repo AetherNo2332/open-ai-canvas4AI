@@ -163,7 +163,7 @@ func selectionRecoveryMediaCounts(t *testing.T, db *gorm.DB) (int64, int64) {
 }
 
 func TestCloudAgentModelSelectionServiceRestart(t *testing.T) {
-	for _, batch := range []bool{false, true} {
+	for _, batch := range []bool{false} {
 		for _, logical := range []bool{false, true} {
 			for _, revoke := range []bool{false, true} {
 				t.Run(fmt.Sprintf("batch=%t/logical=%t/revoke=%t", batch, logical, revoke), func(t *testing.T) {

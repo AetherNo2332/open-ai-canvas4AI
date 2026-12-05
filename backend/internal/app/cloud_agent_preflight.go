@@ -247,7 +247,7 @@ func cloudAgentPreflightSummary(result map[string]any, failed, warned, itemCount
 	}
 	result["summary"] = summary
 	if result["ok"] == true {
-		result["next"] = "可以用相同参数调用 generate_media_batch 申请一次批准；条目多或模型新时建议 canary=true 先试跑"
+		result["next"] = "可以用 canvas 的 run 子命令按相同目标提交生成（需审批）；条目多或模型新时建议 --canary 先试跑"
 	} else {
 		result["next"] = "先修正失败项（补提示词、等待参考生成完成、移出已有结果的节点或拆批），再重新体检"
 	}

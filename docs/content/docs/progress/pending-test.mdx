@@ -3,6 +3,15 @@ title: 待测试
 description: 当前项目已实现功能的手工验证清单与未确认边界
 ---
 
+## Command 引擎生成接线：`EffectGenerate`、`new --run` 与 `generate_media_batch` 退役
+
+- 已实现：`canvas` 命令面的 `run` 成为计划内一等 `EffectGenerate` op，审批卡沿用 `gate.ApprovalItems`（Summary「提交生成式任务」、稳定 opId），`PrepareApproval` 经新 `GeneratePort` 把条目数、模型、规格与预估报价补进 `PreviewItem.Details`；提交仍复用既有媒体批次状态机、预算/额度校验与逐条回写。
+- 已实现：`new ... --run` 在编译器出口展开为 `new` + `&& run @new`，`PrepareApproval` 与 `Execute` 共用同一份展开；`@new` 只在单次 `Execute` 的执行器内存态解析前序 `new` 的真实 nodeID，不写 `PlanState`、不进 `StateJSON`，恢复重放时按 `new` 的声明在画布上重新定位。
+- 已实现：`generate_media_batch` 从工具 schema、Agent profile、注册表、派发与离线制品退役，`media_batch_control` 保留用于 `--canary` 放行、重试、取消与进度查询；工具 schema 版本升级到 `cloud-agent-tools/v31`，旧配方声明命中退役名单时静默剔除并记录说明。
+- 自动验证：VM3 `go test ./internal/canvascommand/...`、`./internal/app` 专项（`new --run` 展开/审批/真实 nodeID 绑定、auto 直提、`run` 审批提交与逐条回写、退役工具与 schema 制品）与后端重新编译通过。
+- [ ] 在浏览器实机确认 `request_approval` 下两张卡（`new` + 生成）、逐项决策后提交，以及 `new --run` 生成结果回写到新节点。
+- [ ] 真实 Worker/队列下确认 `run --canary` 回执、`media_batch_control(action=continue)` 放行与失败重试。
+
 ## 画布结构化字段真相源与统一写核切换（S1-1 ~ S1-4 · Schema 115–116）
 
 - 已实现：

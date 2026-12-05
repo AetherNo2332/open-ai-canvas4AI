@@ -25,6 +25,11 @@ type Op struct {
 	Status    string          `json:"status,omitempty"`
 	Result    json.RawMessage `json:"result,omitempty"`
 	Err       string          `json:"err,omitempty"`
+	// RefOpID 指向同一计划内产出节点 ID 的前序 op（`run @new` 的编译期绑定）。
+	// 绑定只在单次执行的内存态解析：BoundNodeID 由执行器从 Result 取真实 ID，
+	// 不写 PlanState、不进入恢复游标，也不随任何持久化状态落盘。
+	RefOpID     string `json:"refOpId,omitempty"`
+	BoundNodeID string `json:"-"`
 }
 
 const (

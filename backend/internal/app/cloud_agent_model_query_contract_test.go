@@ -101,7 +101,7 @@ func TestCloudAgentModelQueryReadOnly(t *testing.T) {
 	if !names["model_list"] {
 		t.Fatal("read_only lost model_list")
 	}
-	for _, write := range []string{"generate_media", "generate_media_batch", "canvas_apply_ops", "canvas_undo", "canvas_bind_asset"} {
+	for _, write := range []string{"generate_media", "canvas_apply_ops", "canvas_undo", "canvas_bind_asset"} {
 		if names[write] {
 			t.Fatalf("read_only exposed write tool %s", write)
 		}

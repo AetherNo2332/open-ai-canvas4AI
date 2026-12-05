@@ -65,7 +65,7 @@ func canvasCLIToolNames() []string {
 // 控制面工具都需要各自的运行时上下文，CLI 不伪造这些上下文。
 func canvasCLIToolRunnable(name string) bool {
 	switch name {
-	case "generate_media", "generate_media_batch", "media_batch_control", "canvas_inspect_image",
+	case "generate_media", "media_batch_control", "canvas_inspect_image",
 		"finish_run", "ask_user", "plan_update", "agent_tools_control", "agent_tools_memory",
 		"agent_tools_skills", "agent_tools_canvas_read", "agent_tools_image",
 		"agent_tools_canvas_edit", "agent_tools_generation":
