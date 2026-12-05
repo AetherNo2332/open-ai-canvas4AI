@@ -15,19 +15,20 @@ import (
 	"fmt"
 	"strings"
 
+	"yingce/backend/internal/agentreceipt"
 	"yingce/backend/internal/canvas/capability"
 	"yingce/backend/internal/repository"
 )
 
-// canvasNewFieldReceiptRunes 是 Agent 视界单个默认字段值的截断长度。
-const canvasNewFieldReceiptRunes = 60
+// canvasNewFieldReceiptRunes 是 Agent 视界单个默认字段值的截断长度（契约层口径）。
+const canvasNewFieldReceiptRunes = agentreceipt.NewFieldReceiptRunes
 
 // canvasNewFieldSourceValueRunes 是内部信封携带默认值的上限，不是显示规则：
 // 显示口径的 60 rune 截断在 projector 表里收口。
 const canvasNewFieldSourceValueRunes = 240
 
 // canvasNewReceiptMarker 标识 output 末尾的字段信封；模型回执里不会出现这行。
-const canvasNewReceiptMarker = "@@canvas-new-fields@@"
+const canvasNewReceiptMarker = agentreceipt.NewFieldMarker
 
 type canvasNewFieldEntry struct {
 	Name     string `json:"name"`

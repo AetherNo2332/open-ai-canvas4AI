@@ -41,9 +41,8 @@ func TestStoryboardWriteContinuationFeedback(t *testing.T) {
 			if receipt["applied"] != true || receipt["changed"] != changed || receipt["affectedRows"] != float64(1) || !reflect.DeepEqual(receipt["changedRows"], changedRows) || receipt["snapshotHash"] != nil || state.ServerSnapshotHashes["snapshothash"] != "new-snapshot" {
 				t.Fatalf("continuation lost mutation facts: %+v", receipt)
 			}
-			outcome := stringValue(receipt["outcome"])
-			if !strings.Contains(outcome, "每个模型步骤最多一个") || !strings.Contains(outcome, "按需读取") {
-				t.Fatalf("successful write must describe the next-step contract: %+v", receipt)
+			if _, exists := receipt["outcome"]; exists {
+				t.Fatalf("统一出口不再注入 outcome 文案: %+v", receipt)
 			}
 			if original["outcome"] != nil || original["preview"] == nil {
 				t.Fatal("model projection mutated the original receipt")

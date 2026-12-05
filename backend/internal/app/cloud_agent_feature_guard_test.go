@@ -163,11 +163,11 @@ func TestModelSurfaceStaleErrorBecomesSemantic(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &receipt); err != nil {
 		t.Fatal(err)
 	}
-	if receipt["requiredAction"] != "reread" || receipt["message"] != "目标内容已被其他改动更新，请重新读取后重试" {
+	if receipt["err"] != "目标内容已被其他改动更新，请重新读取后重试" {
 		t.Fatalf("stale 回执缺少语义提示：%+v", receipt)
 	}
-	if receipt["errorClass"] != cloudAgentToolErrorStateConflict {
-		t.Fatalf("稳定归类丢失：%+v", receipt)
+	if _, ok := receipt["requiredAction"]; ok {
+		t.Fatalf("写工具失败回执只保留 err 与短因：%+v", receipt)
 	}
 }
 

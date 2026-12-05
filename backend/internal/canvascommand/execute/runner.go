@@ -28,11 +28,14 @@ type OpResult struct {
 }
 
 // Receipt 是一次执行的完整回执：逐条状态 + 拼接输出 + 首错。
+// CreatedNodeIDs 只收本次执行内 new op 真实产出的 nodeID，供回执层做最小 ID
+// 白名单；它不写 PlanState，也不参与恢复游标。
 type Receipt struct {
-	Output  string     `json:"output,omitempty"`
-	Steps   []OpResult `json:"steps"`
-	Summary string     `json:"summary,omitempty"`
-	Error   string     `json:"error,omitempty"`
+	Output         string     `json:"output,omitempty"`
+	Steps          []OpResult `json:"steps"`
+	Summary        string     `json:"summary,omitempty"`
+	Error          string     `json:"error,omitempty"`
+	CreatedNodeIDs []string   `json:"createdNodeIds,omitempty"`
 }
 
 func (r Receipt) Err() error {

@@ -139,7 +139,7 @@ func TestEnvironmentConflictAsksUserAfterFive(t *testing.T) {
 			}
 			continue
 		}
-		if receipt["requiredAction"] != "ask_user" || receipt["message"] != "画布一直在变化，我先暂停：要等你编辑完再继续吗？" {
+		if stringValue(receipt["err"]) != "画布一直在变化，我先暂停：要等你编辑完再继续吗？" {
 			t.Fatalf("第 5 次冲突应要求询问用户：%+v", receipt)
 		}
 	}

@@ -472,6 +472,9 @@ func receiptToApp(receipt execute.Receipt, program *cloudAgentCanvasProgram) (an
 		outcomes = append(outcomes, outcome)
 	}
 	result := map[string]any{"output": receipt.Output, "steps": steps, "summary": receipt.Summary}
+	if len(receipt.CreatedNodeIDs) > 0 {
+		result["createdNodeIds"] = append([]string{}, receipt.CreatedNodeIDs...)
+	}
 	if receipt.Error != "" {
 		result["error"] = receipt.Error
 	}

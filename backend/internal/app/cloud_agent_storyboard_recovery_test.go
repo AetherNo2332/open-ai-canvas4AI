@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -121,11 +120,11 @@ func TestStoryboardReplayIsNotANewWriteSnapshot(t *testing.T) {
 	// 版本令牌已退役：重放不被当成新的写版本，新鲜度与撤销锚点均归服务端读账本。
 	result := map[string]any{"preview": cloudAgentApprovalPreview{}, "replayed": true}
 	receipt := cloudAgentModelToolResult("storyboard", result).(map[string]any)
-	if receipt["outcome"] == nil || receipt["outcome"] == "" {
-		t.Fatal("replay needs explicit historical-result guidance")
+	if receipt["replayed"] != true || receipt["previewOmitted"] != true {
+		t.Fatalf("replay must keep the historical marker: %+v", receipt)
 	}
-	if !strings.Contains(stringValue(receipt["outcome"]), "历史") {
-		t.Fatal("replay claims a fresh successful write")
+	if _, exists := receipt["outcome"]; exists {
+		t.Fatalf("统一出口不再注入 outcome 文案: %+v", receipt)
 	}
 }
 

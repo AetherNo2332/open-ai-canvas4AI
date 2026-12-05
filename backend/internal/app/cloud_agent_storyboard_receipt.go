@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"sort"
+	"strings"
 )
 
 // 回执按实际持久内容比较，避免单行编辑重复附送全表行标识。
@@ -30,10 +31,14 @@ func cloudAgentStoryboardMutationReceipt(plan *cloudAgentStoryboardMutationPlan,
 		return nil, err
 	}
 	snapshot := cloudAgentCanvasHash(plan.Document)
+	summary := plan.Preview.Description
+	if len(plan.Preview.Items) > 0 && strings.TrimSpace(plan.Preview.Items[0].Summary) != "" {
+		summary = plan.Preview.Items[0].Summary
+	}
 	receipt := map[string]any{
 		"canvasId": plan.Canvas.ID, "nodeId": nodeID, "snapshotHash": snapshot, "beforeSnapshotHash": plan.BeforeSnapshotHash,
 		"applied": true, "changed": snapshot != plan.BeforeSnapshotHash, "affectedRows": affected, "changedRows": changes,
-		"summary": plan.Preview.Description, "preview": plan.Preview,
+		"summary": summary, "preview": plan.Preview,
 	}
 	if len(created) > 0 {
 		receipt["createdRows"] = created

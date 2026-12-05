@@ -24,19 +24,15 @@ func TestAgentFeedbackSnapshotRepairPreservesOperation(t *testing.T) {
 	state := &cloudAgentRuntime{Request: req, Canonical: canonicalAgentRequest{Tools: cloudAgentTools(req)}}
 	call := piAgentTestCall("stale", "canvas_apply_ops", `{"ops":[{"type":"update_node","id":"existing","patch":{"title":"Keep this change"}}]}`)
 	receipt := feedbackResult(t, state, call, nil, cloudAgentSnapshotConflictError("画布已变化"))
-	if receipt["parameters"] != nil || receipt["field"] != nil || receipt["requiredAction"] != "reread" || receipt["exampleArguments"] != nil {
-		t.Fatalf("snapshot repair must be compact and actionable: %+v", receipt)
+	if receipt["err"] != "目标内容已被其他改动更新，请重新读取后重试" || len(receipt) != 1 {
+		t.Fatalf("写工具失败只回 err + 短因: %+v", receipt)
 	}
 	if call.Function.Arguments != `{"ops":[{"type":"update_node","id":"existing","patch":{"title":"Keep this change"}}]}` {
 		t.Fatal("conflict feedback changed the frozen operation")
 	}
-	encoded, _ := json.Marshal(receipt)
-	if len(encoded) > 2500 {
-		t.Fatalf("snapshot receipt expanded to %d bytes", len(encoded))
-	}
 }
 
-func TestAgentFeedbackArgumentHintsAndExamples(t *testing.T) {
+func TestAgentFeedbackArgumentRepairStaysServerSide(t *testing.T) {
 	req := tierAutoRequest()
 	for _, sample := range []struct{ tool, args, field string }{
 		{"storyboard", `{"action":"read"}`, "nodeId"},
@@ -47,16 +43,20 @@ func TestAgentFeedbackArgumentHintsAndExamples(t *testing.T) {
 		t.Run(sample.tool, func(t *testing.T) {
 			state := &cloudAgentRuntime{Request: req, Canonical: canonicalAgentRequest{Tools: cloudAgentTools(req)}}
 			receipt := feedbackResult(t, state, piAgentTestCall("bad", sample.tool, sample.args), nil, cloudAgentFieldError(sample.field, "required", "缺少字段"))
-			if receipt["parameters"] != nil || receipt["argumentHints"] == nil || receipt["exampleArguments"] == nil {
-				t.Fatalf("missing compact repair: %+v", receipt)
-			}
 			body, _ := json.Marshal(receipt)
 			if strings.Contains(string(body), "private-sentinel") {
 				t.Fatal("argument repair echoed untrusted values")
 			}
-			example, _ := json.Marshal(receipt["exampleArguments"])
-			if err := validateCloudAgentToolArguments(workflowTool(t, sample.tool), string(example)); err != nil {
-				t.Fatalf("repair example violates advertised schema: %s: %v", example, err)
+			if sample.tool != "canvas_apply_ops" {
+				// 非写族保留既有紧凑修复字段（信息获取/过程语义合同）。
+				if receipt["parameters"] != nil || receipt["argumentHints"] == nil || receipt["exampleArguments"] == nil {
+					t.Fatalf("missing compact repair: %+v", receipt)
+				}
+				return
+			}
+			// 写族失败只回 err + 短因，修复引导留在服务端与事件流。
+			if len(receipt) != 1 || stringValue(receipt["err"]) == "" {
+				t.Fatalf("写工具失败只回 err: %+v", receipt)
 			}
 		})
 	}
@@ -71,8 +71,11 @@ func TestAgentFeedbackRetiredTokenIsArgumentErrorNotConflict(t *testing.T) {
 		t.Fatal("retired public token was accepted")
 	}
 	receipt := feedbackResult(t, state, call, nil, err)
-	if receipt["errorClass"] != cloudAgentToolErrorSchemaError || receipt["requiredAction"] != "fix_arguments" {
-		t.Fatalf("an unsupported argument must not request unrelated canvas rereads: %+v", receipt)
+	if receipt["errorClass"] != nil || len(receipt) != 1 || stringValue(receipt["err"]) == "" {
+		t.Fatalf("写工具失败只回 err，不携带分类: %+v", receipt)
+	}
+	if strings.Contains(strings.ToLower(stringValue(receipt["err"])), "snapshot") {
+		t.Fatalf("err 不应泄漏令牌字段名: %+v", receipt)
 	}
 }
 
@@ -80,9 +83,7 @@ func TestAgentFeedbackExamplesKeepSlotsTypesAndFields(t *testing.T) {
 	for _, sample := range []struct{ tool, args string }{
 		{"storyboard", `{"action":"unbind_output","outputMode":"video"}`},
 		{"storyboard", `{"action":"bind_output","outputMode":"video"}`},
-		{"canvas_apply_ops", `{"ops":[{"type":"add_node","nodeType":"frame"}]}`},
 		{"storyboard", `{"action":"update","patch":{"durationSeconds":12}}`},
-		{"canvas_apply_ops", `{"ops":[{"type":"update_node","patch":{"x":120,"y":340}}]}`},
 	} {
 		t.Run(sample.args, func(t *testing.T) {
 			req := tierAutoRequest()
@@ -94,9 +95,6 @@ func TestAgentFeedbackExamplesKeepSlotsTypesAndFields(t *testing.T) {
 			}
 			var original map[string]any
 			_ = json.Unmarshal([]byte(sample.args), &original)
-			if sample.tool == "canvas_apply_ops" {
-				original, example = creationMaps(original["ops"])[0], creationMaps(example["ops"])[0]
-			}
 			for _, key := range []string{"outputMode", "nodeType", "patch"} {
 				if expected, ok := original[key]; ok && !reflect.DeepEqual(example[key], expected) {
 					t.Fatalf("example changed %s: expected %+v, got %+v", key, expected, example[key])
@@ -107,8 +105,6 @@ func TestAgentFeedbackExamplesKeepSlotsTypesAndFields(t *testing.T) {
 	for _, sample := range []struct{ tool, args string }{
 		{"storyboard", `{"action":"update"}`},
 		{"storyboard", `{"action":"unbind_output"}`},
-		{"canvas_apply_ops", `{"ops":[{"type":"add_node"}]}`},
-		{"canvas_apply_ops", `{"ops":[{"type":"update_node","patch":{"x":"100"}}]}`},
 		{"storyboard", `{"action":"update","patch":{"durationSeconds":"5"}}`},
 	} {
 		req := tierAutoRequest()

@@ -558,25 +558,27 @@ func TestCloudAgentSequentialRebaseStillRejectsThirdPartyEdit(t *testing.T) {
 	}
 }
 
-// 写入回执必须给出结果口径：模型曾经因为读到"批准后才会写入画布"而以为还在等审批，
-
-func TestCloudAgentWriteReceiptStatesApplied(t *testing.T) {
+// 写入回执不再按名单注入 applied/outcome：结果口径由工具自身结果表达，
+// 审批卡明细只对用户展示。
+func TestCloudAgentWriteReceiptDropsInjectedOutcome(t *testing.T) {
 	result := map[string]any{
 		"canvasId": "c1", "nodeId": "script-1", "snapshotHash": "after", "beforeSnapshotHash": "before",
-		"summary": "Agent 准备修改分镜脚本。批准后才会写入画布。",
+		"summary": "修改分镜脚本《示例》",
 		"preview": cloudAgentApprovalPreview{Kind: "canvas_mutation", Title: "确认修改分镜脚本",
 			Description: "Agent 准备修改分镜脚本。批准后才会写入画布。",
 			Items:       []cloudAgentApprovalPreviewItem{{Operation: "edit_storyboard", NodeID: "script-1", Summary: "修改分镜脚本《示例》"}}},
 	}
 	receipt := cloudAgentModelToolResult("storyboard", result).(map[string]any)
-	if receipt["applied"] != true || stringValue(receipt["outcome"]) == "" {
-		t.Fatalf("write receipt does not state the outcome: %+v", receipt)
+	for _, key := range []string{"applied", "outcome", "previewNote"} {
+		if _, exists := receipt[key]; exists {
+			t.Fatalf("注入字段 %q 应已删除：%+v", key, receipt)
+		}
+	}
+	if receipt["previewOmitted"] != true {
+		t.Fatalf("审批明细仍需只对用户展示：%+v", receipt)
 	}
 	if strings.Contains(stringValue(receipt["summary"]), "批准后才会写入画布") {
 		t.Fatalf("write receipt still carries the approval wording: %+v", receipt)
-	}
-	if receipt["summary"] != "修改分镜脚本《示例》" {
-		t.Fatalf("write receipt should keep the item summary: %+v", receipt)
 	}
 	// 前后版本仅由服务端保存，模型回执不再传递快照令牌。
 	if receipt["snapshotHash"] != nil || receipt["beforeSnapshotHash"] != nil || result["beforeSnapshotHash"] != "before" || result["snapshotHash"] != "after" {

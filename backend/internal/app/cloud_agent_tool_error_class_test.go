@@ -170,9 +170,13 @@ func TestAgentNodeLockedReceiptIsCorrectable(t *testing.T) {
 		t.Fatal(err)
 	}
 	message, _ := receipt["error"].(string)
-	if receipt["reason"] != "node_locked" || receipt["nodeId"] != "hero" || receipt["retryable"] != true || !strings.Contains(message, "用户正在编辑该节点") || !strings.Contains(message, "hero") {
+	if stringValue(receipt["err"]) == "" || !strings.Contains(stringValue(receipt["err"]), "用户正在编辑该节点") || !strings.Contains(stringValue(receipt["err"]), "hero") {
 		t.Fatalf("receipt = %#v", receipt)
 	}
+	if len(receipt) != 1 {
+		t.Fatalf("写工具失败只回 err + 短因: %#v", receipt)
+	}
+	_ = message
 	proof := &repository.CanvasEditLeaseError{Reason: "edit_proof_invalid", CanvasID: "canvas", NodeID: "hero"}
 	if _, retryable, action := cloudAgentToolErrorClass(state.Request, call, proof, true); retryable || action != "reacquire_edit_lease" {
 		t.Fatalf("edit_proof_invalid = %v/%q", retryable, action)

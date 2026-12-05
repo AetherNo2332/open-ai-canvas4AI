@@ -296,8 +296,27 @@ func (s *service) Execute(ctx context.Context, runtime canvascommand.Context, ca
 	footprints := map[string][]string{}
 	runner := execute.Runner{Execute: s.executor(runtime, p, footprints)}
 	receipt, nextState, runErr := runner.Run(ctx, p, state)
+	receipt.CreatedNodeIDs = s.createdNodeIDs(p)
 	s.recordFootprints(ctx, runtime, footprints)
 	return receipt, nextState, runErr
+}
+
+// createdNodeIDs 从本次执行内存态收集 new op 的真实 nodeID；契约层只用它做
+// 最小 ID 回执，不把它写进任何持久化状态。
+func (s *service) createdNodeIDs(p *plan.Plan) []string {
+	if p == nil || s.c.NodeRef == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(p.Ops))
+	for _, op := range p.Ops {
+		if op.Name != "new" {
+			continue
+		}
+		if id := s.c.NodeRef.CreatedNodeID(op.ID); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // recordFootprints 把本次读取真实交付的字段并进服务端账本。记账失败只影响后续

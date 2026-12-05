@@ -192,7 +192,7 @@ func (s *Service) canvasCLIDispatch(run *model.CloudAgentExecution, state *cloud
 	}
 	status := "ok"
 	var receipt map[string]any
-	if json.Unmarshal([]byte(content), &receipt) == nil && receipt["error"] != nil {
+	if json.Unmarshal([]byte(content), &receipt) == nil && (receipt["error"] != nil || receipt["err"] != nil) {
 		status = "error"
 	}
 	return CanvasCLIResult{SessionID: run.ID, Receipt: content, Status: status}, nil
